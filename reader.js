@@ -13,7 +13,7 @@ const goodName=t=>t&&t.length<70&&/[A-Za-z]{2}/.test(t)&&/^[A-Za-z0-9(%]/.test(t
 const nameOf=t=>t.replace(/\s+0\d$/,'').replace(/[\s:.*]+$/,'').trim();
 // "15 - 150 ng/mL", "<8.0 mg/L", "> OR = 60", "Clear"
 function span(t){
-  t=tidy(t).replace(/\s*\(calc(?:ulated)?\)\s*$/i,'').replace(/^[(\[]|[)\]]$/g,'').replace(/OR ?= ?/i,'=').replace(/([<>]) =/,'$1=');
+  t=tidy(t).replace(/\s*\(calc(?:ulated)?\)\s*$/i,'').replace(/(\S)\s*\(([^()]*)\)$/,(m,a,u)=>!u.trim()?a:UNIT.test(u.trim())?a+' '+u.trim():m).replace(/^[(\[]|[)\]]$/g,'').replace(/OR ?= ?/i,'=').replace(/([<>]) =/,'$1=');
   let m=t.match(new RegExp(`^(${N})\\s*(?:-|–|—|to)\\s*(${N})(?:\\s*([^\\d\\s.].*))?$`));if(m)return{lo:m[1],hi:m[2],unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''};
   m=t.match(new RegExp(`^(<=?|>=?|≤|≥|under|over|less than|greater than|up to)\\s*(${N})(?:\\s*([^\\d\\s.].*))?$`,'i'));if(m){const up=/^(<|≤|u|less)/i.test(m[1]);return{lo:up?'':m[2],hi:up?m[2]:'',unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''}}
   m=t.match(new RegExp(`^(${N})(?:\\s+(\\S+))?\\s+or\\s+(less|below|lower|under|more|greater|above|higher|over)\\.?$`,'i'));if(m){const up=/less|below|lower|under/i.test(m[3]);return{lo:up?'':m[1],hi:up?m[1]:'',unit:m[2]&&UNIT.test(m[2])?m[2]:'',norm:''}}
@@ -72,21 +72,24 @@ const more=(L,j,stop)=>{let t=tidy(L[j].t).replace(/^(?:your )?value\s*:?\s*/i,'
 // ---- tables: one result per row
 function rows(L){
   const out=[];let head=null,panel='',table=false;
-  const top=x=>x&&/^(?:analyte|test name|component|test)$/i.test(x.c[0].t)&&(x.c.length>1||/^analyte$/i.test(x.c[0].t));
+  const top=x=>x&&(/^(?:analyte|test name|component|test)$/i.test(x.c[0].t)&&(x.c.length>1||/^analyte$/i.test(x.c[0].t))||ecw(x));
+  // eClinicalWorks: a status letter, NAME, VALUE, REFERENCE RANGE, LAB
+  const ecw=x=>/^name$/i.test(x.c[0].t)&&x.c.some(z=>/^value$/i.test(z.t))&&x.c.some(z=>/^reference range$/i.test(z.t)),plain=t=>nameOf(t.replace(/-\d{4,}$/,''));let status=false;
   const push=o=>out.push(panel?{...o,panel}:o);
   L.forEach((l,i)=>{
-    const c=l.c;
-    if(top(l))table=/^analyte$/i.test(c[0].t);
+    let c=l.c;
+    if(status&&c.length>1&&!top(l)){if(/^[A-Z]$/.test(c[0].t))c=c.slice(1);else c=[{...c[0],t:c[0].t.replace(/^[FPCXIR] (?=\S)/,'')},...c.slice(1)]}
+    if(top(l)){status=ecw(l);table=status||/^analyte$/i.test(c[0].t)}
     // a heading right above a table names the panel; one tucked close under a row is a sub-group of the same panel
-    else if(c.length===1&&top(L[i+1])&&goodName(nameOf(c[0].t))&&!/hospital|medical (?:center|group)|clinic\b|health system|diagnostics|labcorp|laborator/i.test(c[0].t)){const u=L[i-1],sub=panel&&u&&u.p===l.p&&u.c.length>1&&l.y-u.y<l.h*2.6;if(!sub)panel=nameOf(c[0].t);table=false;return}
-    if(c.length>1&&c.some(x=>/range|interval|reference/i.test(x.t))&&c.some(x=>/result|value/i.test(x.t))){head={p:l.p,old:c.filter(x=>/previous|prior|date/i.test(x.t)).map(x=>x.x),keep:c.filter(x=>!/previous|prior|date/i.test(x.t)).map(x=>x.x)};return}
+    else if(c.length===1&&top(L[i+1])&&goodName(plain(c[0].t))&&!/hospital|medical (?:center|group)|clinic\b|health system|diagnostics|labcorp|laborator/i.test(c[0].t)){const u=L[i-1],sub=panel&&u&&u.p===l.p&&u.c.length>1&&l.y-u.y<l.h*2.6;if(!sub)panel=plain(c[0].t);table=status=false;return}
+    if(c.length>1&&c.some(x=>/range|interval|reference/i.test(x.t))&&c.some(x=>/result|value/i.test(x.t))){head={p:l.p,old:c.filter(x=>/previous|prior|date|^lab$/i.test(x.t)).map(x=>x.x),keep:c.filter(x=>!/previous|prior|date|^lab$/i.test(x.t)).map(x=>x.x)};return}
     const stale=x=>head&&head.old.length&&Math.min(...head.old.map(o=>Math.abs(o-x.x)))<Math.min(...head.keep.map(o=>Math.abs(o-x.x)));
     if(c.length<2){const o=loose(l);if(o)push(o);return}
     let name=nameOf(tidy(c[0].t)),rest=c.slice(1);const first=single(c[0].t)||span(c[0].t);
     if(first){const u=L[i-1];if(!u||u.c.length>1||u.p!==l.p||l.y-u.y>u.h*2.2||!goodName(nameOf(u.t)))return;name=nameOf(u.t);rest=c}
     const tail=name.match(new RegExp(`^(.*[A-Za-z)].*?) ((?:[<>] ?)?(?:${N}))$`));
     if(!goodName(name))return;
-    let v='',unit='',r=null,f='',text='';const cut=head&&head.old.length?Math.min(...head.old):1e9;let given=null;const q=rest.filter(x=>!stale(x)||FLAG.test(tidy(x.t))&&x.x<cut-2).flatMap(x=>{const z=tidy(x.t),nm=z.match(NORM);if(nm){given=span(nm[1])||(UNIT.test(nm[1].trim())?{lo:'',hi:'',unit:nm[1].trim(),norm:''}:0)||{lo:'',hi:'',unit:'',norm:nm[1].replace(/\s*\(calc\)$/i,'')};if(/^\(calc\)$/i.test(nm[1]))given=null;return[]}if(/^(?:reference|normal) range:?$/i.test(z))return[];const t=z.replace(/:$/,''),m=t.match(new RegExp(`^0\\d ((?:[<>] ?)?(?:${N}).*)$`));return[m?m[1]:t]});
+    let v='',unit='',r=null,f='',text='';const cut=head&&head.old.length?Math.min(...head.old):1e9;let given=null;const q=rest.filter(x=>!stale(x)||FLAG.test(tidy(x.t))&&x.x<cut-2).flatMap(x=>{const z=tidy(x.t),nm=z.match(NORM);if(nm){given=span(nm[1])||(UNIT.test(nm[1].trim())?{lo:'',hi:'',unit:nm[1].trim(),norm:''}:0)||{lo:'',hi:'',unit:'',norm:nm[1].replace(/\s*\(calc\)$/i,'')};if(/^\(calc\)$/i.test(nm[1]))given=null;return[]}if(/^(?:reference|normal) range:?$/i.test(z))return[];const t=z.replace(/:$/,'').replace(/\s*\(\)$/,''),m=t.match(new RegExp(`^0\\d ((?:[<>] ?)?(?:${N}).*)$`));return[m?m[1]:t]});
     q.forEach((t,j)=>{
       const s=single(t),g=span(t);
       if(/^\d{1,4}[-\/]\d{1,2}[-\/]\d{2,4}/.test(t))return;
@@ -158,7 +161,9 @@ async function read(pdf){
   const big=L.filter(l=>l.p===1).slice(0,14),mh=Math.max(...big.map(l=>l.h)),tl=big.filter(l=>l.h>mh*.95&&goodName(nameOf(l.t))&&!C.some(c=>c.used&&c.p===1&&c.y===l.y)).slice(0,2),title=mh>1.25*(L.map(l=>l.h).sort((a,b)=>a-b)[L.length>>1]||mh)?tl.map(l=>nameOf(l.t)).join(' '):'';
   if(title)vals.forEach(v=>v.panel=title);if(vals.length<1)vals=rows(L);else vals=[...vals,...rows(C.filter(l=>!l.used)).filter(x=>x.lo||x.hi).filter(x=>!vals.some(v=>v.name===x.name))];
   const seen=new Set;vals=vals.filter(v=>{const k=v.name.toLowerCase()+'|'+v.v+'|'+v.unit;return!seen.has(k)&&seen.add(k)});
-  return{vals,d:dateOf(L),lab:labOf(text),words:text.trim().length,lines:L};
+  // eClinicalWorks prints the practice at the top; the testing lab is only in the small print
+  const org=/eclinicalweb|healow/i.test(text)&&L.filter(l=>l.p===1).slice(0,9).flatMap(l=>l.c.map(z=>z.t)).find(t=>/\b(LLC|PLLC|P\.?C\.?|INC|LLP|associates?|medical|medicine|physicians|health|clinic|cardiology|center)\b/i.test(t)&&!/\d/.test(t));
+  return{vals,d:dateOf(L),lab:org||labOf(text),words:text.trim().length,lines:L};
 }
 return{read,span,single};
 })();

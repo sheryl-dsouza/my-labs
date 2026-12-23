@@ -33,7 +33,12 @@ const cutr=t=>t.length>70?t.slice(0,68).trim()+'…':t;
 const long=v=>typeof v==='string'&&v.length>60,cutv=v=>{v=String(v);return v.length>24?v.slice(0,22).trim()+'…':v};
 const tid=x=>long(x.v)&&x.rid?'w'+x.rid.toLowerCase().replace(/[^a-z0-9]/g,''):x.code?'l'+(x.code+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,''):'n'+(x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,'')+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,'');
 const flagOf=(v,lo,hi)=>lo!=null&&v<lo?'↓ Low':hi!=null&&v>hi?'↑ High':'';
-const outside=(v,lo,hi)=>flagOf(v,lo,hi)&&'Outside range';
+const outside=(v,lo,hi)=>{const f=flagOf(v,lo,hi);return f?f[0]==='↓'?'↓ Below range':'↑ Above range':''};
+// labs word the same test differently; these are true synonyms, and units must still agree
+const SAME={tibc:'tibc|iron binding capacity|total iron binding capacity|iron bind cap tibc|iron binding capacity tibc|tibc iron binding capacity',uibc:'uibc|unsaturated iron binding capacity',ironsat:'% saturation|iron saturation|iron % saturation|% iron saturation|iron saturation %|% saturation iron|transferrin saturation',vitd:'vitamin d 25 oh|vitamin d 25 oh ia|vitamin d 25 hydroxy|25 hydroxy vitamin d|25 oh vitamin d|vitamin d 25 hydroxyvitamin d|25 hydroxyvitamin d|vitamin d',b12:'vitamin b12|b12|cobalamin vitamin b12',wbc:'wbc|white blood cell count|white blood cells|wbc count',rbc:'rbc|red blood cell count|red blood cells|rbc count',hgb:'hemoglobin|hgb',hct:'hematocrit|hct',plt:'platelet count|platelets|plt',bun:'bun|urea nitrogen|urea nitrogen bun|blood urea nitrogen|bun blood urea nitrogen',ast:'ast|ast sgot|aspartate aminotransferase|sgot ast',alt:'alt|alt sgpt|alanine aminotransferase|sgpt alt',alp:'alkaline phosphatase|alk phos|alp',crp:'c reactive protein|crp|c reactive protein quant',esr:'sedimentation rate|erythrocyte sedimentation rate|esr|sed rate by modified westergren|sedimentation rate westergren',egfr:'egfr|egfrcr|estimated gfr',co2:'carbon dioxide|co2|carbon dioxide co2',tsh:'tsh|thyroid stimulating hormone',a1c:'hemoglobin a1c|hgb a1c|hba1c|a1c',folate:'folate|folic acid|folate folic acid'},SYN={};
+for(const k in SAME)for(const n of SAME[k].split('|'))SYN[n]=k;
+const unitKey=u=>u.toLowerCase().replace(/\s/g,'').replace(/^(mcg|µg|μg)/,'ug').replace(/^(thousand|thou|x?10e3|x?10\*3|x?10\^3)\/[uµμ]l$/,'k/ul').replace(/^(million|mill|x?10e6|x?10\*6|x?10\^6)\/[uµμ]l$/,'m/ul').replace(/^ml\/min\/1\.73.*$/,'ml/min');
+const canon=x=>{const n=x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,' ').replace(/[^a-z0-9%]+/g,' ').trim();return'c'+((SYN[n]||n)+'_'+unitKey(x.unit)).replace(/%/g,'pct').replace(/[^a-z0-9_]+/g,'')};
 const hist=t=>R.filter(r=>r.t===t);
 // removed items are hidden, not destroyed, so a hospital refresh does not bring them back and they can be restored
 const opened={};
@@ -45,13 +50,13 @@ const isGone=(w,k)=>gone.some(g=>g.w===w&&g.k===k);
 const setGone=l=>{gone=l;try{localStorage.setItem('hidden',JSON.stringify(l))}catch(e){}build();opened[cur]=undefined;route(true)};
 function build(){
   R=[];
-  const code={};for(const o of docs)for(const x of o.vals)if(x.code){const n=tid({...x,code:''});(code[n]??=new Set).add(tid(x))}
-  const same=x=>{const t=tid(x),c=!x.code&&code[t];return c&&c.size===1?[...c][0]:t};
+  const code={};for(const o of docs)for(const x of o.vals)if(x.code)(code[canon(x)]??=new Set).add(tid(x));
+  const same=x=>{if(x.code||long(x.v))return tid(x);const c=canon(x),q=code[c];return q&&q.size===1?[...q][0]:c};
   if(mine){
     T={};V=[...docs].filter(o=>!isGone('v',o.id)).sort((a,b)=>b.d.localeCompare(a.d)||b.id.localeCompare(a.id)).map(o=>[o.d,esc(o.hosp),o.data?1:0,[...new Set(o.vals.map(x=>esc(x.panel||'Results')))].map(p=>[p]),o.id]);
     for(const [d,hosp,,,vid] of V){const seen={};
       for(const x of docs.find(o=>o.id===vid).vals){
-        const own=tid(x),t=same(x);if(seen[own])continue;seen[own]=1;if(isGone('p',vid+'|'+(x.panel||'Results'))||isGone('pt',(x.panel||'Results').toLowerCase())||isGone('r',vid+'-'+own)||isGone('t',t))continue;
+        const own=tid(x),t=same(x);if(seen[own])continue;seen[own]=1;if(isGone('p',vid+'|'+(x.panel||'Results'))||isGone('pt',(x.panel||'Results').toLowerCase())||isGone('r',vid+'-'+own)||isGone('t',t)||isGone('t',own))continue;
         const num=isNum(x.v),v=num?+x.v:x.v,rt=num&&x.lo===''&&x.hi===''&&x.norm?x.norm.replace(/^\s*(?:(?:normal|reference|ref\.?|standard)\s*)?(?:range|value|interval)?s?\s*:\s*/i,'').trim():'',sp=rt?labReader.span(rt):null,lo=nn(sp?sp.lo:x.lo),hi=nn(sp?sp.hi:x.hi),unit=x.unit||sp?.unit||'';
         (T[t]??=[esc(pretty(x.name)),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
         R.push({k:vid+'-'+own,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(pretty(x.name)),unit:esc(unit),rt,at:x.at,
