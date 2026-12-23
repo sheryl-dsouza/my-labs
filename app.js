@@ -31,19 +31,25 @@ const tid=x=>long(x.v)&&x.rid?'w'+x.rid.toLowerCase().replace(/[^a-z0-9]/g,''):x
 const flagOf=(v,lo,hi)=>lo!=null&&v<lo?'↓ Low':hi!=null&&v>hi?'↑ High':'';
 const outside=(v,lo,hi)=>flagOf(v,lo,hi)&&'Outside range';
 const hist=t=>R.filter(r=>r.t===t);
+// removed items are hidden, not destroyed, so a hospital refresh does not bring them back and they can be restored
+const opened={};
+let gone=[];try{gone=JSON.parse(localStorage.getItem('hidden'))||[]}catch(e){}
+const isGone=(w,k)=>gone.some(g=>g.w===w&&g.k===k);
+const setGone=l=>{gone=l;try{localStorage.setItem('hidden',JSON.stringify(l))}catch(e){}build();opened[cur]=undefined;route(true)};
 function build(){
   R=[];
   if(mine){
-    T={};V=[...docs].sort((a,b)=>b.d.localeCompare(a.d)||b.id.localeCompare(a.id)).map(o=>[o.d,esc(o.hosp),o.data?1:0,[...new Set(o.vals.map(x=>esc(x.panel||'Results')))].map(p=>[p]),o.id]);
+    T={};V=[...docs].filter(o=>!isGone('v',o.id)).sort((a,b)=>b.d.localeCompare(a.d)||b.id.localeCompare(a.id)).map(o=>[o.d,esc(o.hosp),o.data?1:0,[...new Set(o.vals.map(x=>esc(x.panel||'Results')))].map(p=>[p]),o.id]);
     for(const [d,hosp,,,vid] of V){const seen={};
       for(const x of docs.find(o=>o.id===vid).vals){
-        const t=tid(x);if(seen[t])continue;seen[t]=1;
+        const t=tid(x);if(seen[t])continue;seen[t]=1;if(isGone('r',vid+'-'+t)||isGone('t',t))continue;
         const num=isNum(x.v),v=num?+x.v:x.v,lo=nn(x.lo),hi=nn(x.hi);
         (T[t]??=[esc(x.name),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
         R.push({k:vid+'-'+t,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(x.unit),at:x.at,
           crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
       }}
   }
+  V=V.filter(v=>R.some(r=>r.vid===v[4])||!docs.find(o=>o.id===v[4]).vals.length);
   for(const r of R)r.prev=hist(r.t).find(x=>x.d<r.d);
 }
 const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
@@ -75,11 +81,11 @@ function list(){
 }
 function results(){
   head('Results',set==='test'&&mine?"Epic's made-up test patient, not you. Tap any test to see its history.":docs.length?'Tap any test to see its history.':'Your labs from every hospital, in one place.');
+  if(!V.length&&all.length&&gone.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">Everything is removed</h2><p class="s" style="margin:6px 0 18px">Your results are still saved.</p><button class="btn p" data-gl>See removed results</button></div>';return}
   if(!all.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">No results yet</h2><p class="s" style="margin:6px 0 18px">Connect a hospital, or add a lab PDF.</p><div class="ac" style="justify-content:center"><a class="btn p" style="display:inline-flex;align-items:center" href="#hospitals">Connect a hospital</a><button class="btn" data-up>Add PDF</button></div></div>';return}
   $('main').innerHTML='<input type="search" id="q" placeholder="Search, such as ferritin" aria-label="Search results"><div class="chips" style="padding:4px 0 12px">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button class="btn" data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'<button class="btn p" data-up>Add PDF</button><button class="btn" data-ex>Export PDF</button></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
   $('q').value=S.q;list();
 }
-const opened={};
 function shut(){const x=$('hx');if(x){x.parentNode.querySelector('.o').setAttribute('aria-expanded','false');x.remove()}}
 function open(k){
   const el=$('x-'+k),r=R.find(q=>q.k===k);shut();if(!el||!r)return;
@@ -87,7 +93,7 @@ function open(k){
   if(S.k!==k)S={...S,k,t:r.t,a:(r.prev||r).k,b:(r.prev?r:h[0]).k};
   const op=s=>h.map(q=>`<option value="${q.k}" ${q.k===s?'selected':''}>${day(q.d)}</option>`).join('');
   const x=document.createElement('div');x.className='x';x.id='hx';
-  x.innerHTML=`<div class="ac">${here?'':`<a class="btn p" href="#r-${k}">Open full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button class="btn" data-pdf="${r.vid}" data-pt="${r.t}">${r.at||!mine?'Show in PDF':'View PDF'}</button>`:''}</div>`+(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s" style="padding-top:12px">No earlier results for this test yet.</p>':
+  x.innerHTML=`<div class="ac">${here?'':`<a class="btn p" href="#r-${k}">Open full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button class="btn" data-pdf="${r.vid}" data-pt="${r.t}">${r.at||!mine?'Show in PDF':'View PDF'}</button>`:''}<button class="btn" data-rv="${k}">Remove</button></div><div id="rv"></div>`+(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s" style="padding-top:12px">No earlier results for this test yet.</p>':
    (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green band: normal range at the latest lab.</p>`:'')+
    `<div class="g" style="padding-top:16px">History</div>`+h.map(q=>`<a class="hl" href="#r-${q.k}"><span>${day(q.d)}${q===r?' (this one)':''}<small>${q.hosp}</small></span><span>${q.flag?`<span class="b">${q.flag}</span>`:''}${esc(fx(q))} ${q.unit}</span></a>`).join('')+
    `<section class="cmp"><h2>Compare two dates</h2><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></section>`);
@@ -124,7 +130,7 @@ function report(vid,t){
   head(day(d),`${v[1]}. ${set==='test'?'Test patient, not you':'Full report'}.`,['#reports','Results']);
   $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
    more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
-   v[3].map(([p])=>`<div class="g">${p}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
+   v[3].map(([p])=>`<div class="g">${p}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
@@ -162,6 +168,13 @@ document.addEventListener('click',e=>{
   if(d.go){if(keys[d.go])refresh(d.go);else connect(d.go).catch(e=>toast(e.message))}
   if('all' in d){if(b.dataset.sure)wipe();else{b.dataset.sure=1;b.textContent='Tap again to delete everything here'}}
   if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent=all.some(o=>o.src===d.off)?'Tap again to remove its results':'Tap again to remove'}}
+  if(d.rv){const x=R.find(z=>z.k===d.rv),n=hist(x.t).length;$('rv').innerHTML=$('rv').innerHTML?'':`<div class="note"><b>Remove what?</b><div class="ac" style="margin-top:10px"><button class="btn" data-hr="${x.k}">Only this result</button>${n>1?`<button class="btn" data-ht="${x.t}">All ${n} ${x.name} results, and future ones</button>`:`<button class="btn" data-ht="${x.t}">${x.name}, now and in future</button>`}</div></div>`}
+  if(d.hr||d.ht||d.hv){const was=gone,x=d.hr?R.find(z=>z.k===d.hr):d.ht?hist(d.ht)[0]:null,v=d.hv&&V.find(z=>z[4]===d.hv);
+    setGone([...was,d.hr?{w:'r',k:d.hr,n:x.name,s:`${day(x.d)}, ${x.hosp}`}:d.ht?{w:'t',k:d.ht,n:x.name,s:'Every result, now and in future'}:{w:'v',k:d.hv,n:'Report from '+day(v[0]),s:v[1]}]);
+    if(!V.some(z=>location.hash.startsWith('#r-'+z[4]))&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
+  if('gl' in d)removed();
+  if(d.gb){setGone(gone.filter((g,i)=>i!=d.gb));removed()}
+  if('ga' in d){setGone([]);$('add').close();toast('Everything is back')}
   if('csv' in d)csv();
   if('ex' in d)exportPdf();
   if('sh' in d)sharePdf();
@@ -211,7 +224,7 @@ async function take(f,old){
   if(f.size>5e7)return toast('That file is over 50 MB. Try a smaller one.');
   toast('Reading PDF…');const data=old?old.data:await f.arrayBuffer();let x;
   try{x=await labReader.read(await openPdf(data))}catch(e){return toast(why(e))}
-  $('toast').textContent='';$('an').textContent='Add a PDF';draft={name:f.name,data,...(old?{id:old.id}:{})};
+  $('toast').textContent='';$('an').textContent='Add a PDF';document.querySelector('[data-ax]').textContent='Cancel';draft={name:f.name,data,...(old?{id:old.id}:{})};
   $('form').innerHTML=`<div class="w"><p class="note"><b>${esc(f.name)}</b><br>This file stays in this browser on this device. It is not uploaded anywhere.</p><button class="btn" data-dv>View PDF</button>
    <div class="two" style="margin-top:14px"><label for="fd">Date collected<input type="date" id="fd" value="${old?.d||x.d}"></label><label for="fh">Hospital or lab<input id="fh" autocomplete="off" value="${esc(old?.hosp||x.lab)}"></label></div>
    <h2 style="font-size:22px;margin-top:26px">${x.vals.length?`${x.vals.length} value${x.vals.length>1?'s':''} found`:'No values found'}</h2><p class="s" style="margin-bottom:12px">${x.vals.length?'Check these against the PDF. Tap one to fix it, or × to leave it out. Nothing is saved yet.':x.words<40?'This looks like a scan, so its text cannot be read here. You can type values in, or save just the PDF.':'You can type values in, or save just the PDF.'}</p>
@@ -234,7 +247,7 @@ async function save(){
 }
 async function remove(id){
   try{if(db)await tx('readwrite',s=>s.delete(id))}catch(e){return toast('Could not delete it. Try again.')}
-  all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'-'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
+  gone=gone.filter(g=>g.w==='t'||g.k!==id&&!g.k.startsWith(id+'-'));try{localStorage.setItem('hidden',JSON.stringify(gone))}catch(e){}all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'-'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
 }
 $('dlg').addEventListener('close',()=>{run++;made=null;$('sh').hidden=true;$('pages').innerHTML=''});
 addEventListener('hashchange',route);addEventListener('resize',chart);
@@ -388,14 +401,14 @@ async function keep(id,list,note,quiet){
 }
 async function disconnect(id){
   try{await forget(id);db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
-  const gone=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
+  const out=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
   try{localStorage.removeItem('seen-'+id);if(!all.some(o=>o.src&&!!o.test===!!H[id].test))localStorage.removeItem('who-'+(H[id].test?'test':'mine'))}catch(e){}
-  setFav(fav.filter(k=>!gone.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
+  setFav(fav.filter(k=>!out.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
 }
 async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
-  try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$)/.test(k))localStorage.removeItem(k)}catch(e){}
-  for(const x of mineH)delete H[x.id];mineH=[];fav=[];all=[];use('mine');msg='Everything on this device was deleted.';route();
+  try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$|hidden$)/.test(k))localStorage.removeItem(k)}catch(e){}
+  for(const x of mineH)delete H[x.id];mineH=[];gone=[];fav=[];all=[];use('mine');msg='Everything on this device was deleted.';route();
 }
 let made=null;
 const lazy=u=>new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{e.remove();n(Error('load'))};document.head.append(e)});
@@ -414,12 +427,17 @@ async function sharePdf(){
 function csv(){
   const c=x=>{x=String(x??'');if(/^[=+@\t\r]|^-(?!\d)/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};
   const rows=[['Date','Hospital','Panel','Test','Value','Unit','Low','High','Normal text','Flag']];
-  for(const o of [...docs].sort((a,b)=>b.d.localeCompare(a.d)))for(const x of o.vals)rows.push([o.d,o.hosp,x.panel||'',x.name,x.v,x.unit,x.lo,x.hi,x.norm,x.flag]);
+  for(const o of [...docs].sort((a,b)=>b.d.localeCompare(a.d)))for(const x of o.vals)if(R.some(z=>z.k===o.id+'-'+tid(x)))rows.push([o.d,o.hosp,x.panel||'',x.name,x.v,x.unit,x.lo,x.hi,x.norm,x.flag]);
   const u=URL.createObjectURL(new Blob(['\ufeff'+rows.map(l=>l.map(c).join(',')).join('\r\n')],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download='my-labs.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);
+}
+function removed(){
+  $('an').textContent='Removed results';document.querySelector('[data-ax]').textContent='Done';if(!gone.length){if($('add').open)$('add').close();return}
+  $('form').innerHTML=`<div class="w">${gone.map((g,i)=>`<div class="hl"><span>${g.n}<small>${g.s}</small></span><button class="btn" data-gb="${i}">Put back</button></div>`).join('')}${gone.length>1?'<button class="btn" data-ga style="margin-top:18px">Put everything back</button>':''}</div>`;
+  if(!$('add').open)$('add').showModal();
 }
 let dir=null;
 async function find(){
-  $('an').textContent='Add a hospital';$('form').innerHTML='<div class="w"><input type="search" id="hs" placeholder="Hospital or clinic name" aria-label="Hospital or clinic name" autocomplete="off"><div id="hr"><p class="s">Loading the list…</p></div></div>';$('add').showModal();
+  $('an').textContent='Add a hospital';document.querySelector('[data-ax]').textContent='Cancel';$('form').innerHTML='<div class="w"><input type="search" id="hs" placeholder="Hospital or clinic name" aria-label="Hospital or clinic name" autocomplete="off"><div id="hr"><p class="s">Loading the list…</p></div></div>';$('add').showModal();
   try{dir??=await (await fetch('hospitals.json')).json()}catch(e){if($('hr'))$('hr').innerHTML='<p class="s">The list did not load. Check your connection and try again.</p>';return}
   look();
 }
@@ -436,7 +454,7 @@ function hospitals(){
    Object.entries(H).map(([id,h])=>{const n=all.filter(o=>o.src===id).reduce((a,o)=>a+o.vals.length,0),on=at(id),ready=h.test?TEST_ID:LIVE_ID;
     return `<section class="hc"><h2>${esc(h.n)}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}.${keys[id]?' Staying connected.':''}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${keys[id]?'Refresh':on?'Sign in to refresh':'Connect'}</button>`:''}${(on||keys[id]||h.own)&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
    `<section class="hc"><button class="btn p" data-find>Add a hospital</button></section>`+
-   `<section class="hc"><h2>On this device</h2><p class="s">Results are saved in this browser only. Keep your device locked.</p><div class="ac">${docs.length&&mine?'<button class="btn" data-csv>Export spreadsheet</button>':''}${all.length?'<button class="btn" data-all>Delete everything</button>':''}<a class="btn" style="display:inline-flex;align-items:center" href="terms.html">Terms and privacy</a></div></section>`;
+   `<section class="hc"><h2>On this device</h2><p class="s">Results are saved in this browser only. Keep your device locked.</p><div class="ac">${docs.length&&mine?'<button class="btn" data-csv>Export spreadsheet</button>':''}${gone.length?`<button class="btn" data-gl>Removed results (${gone.length})</button>`:''}${all.length?'<button class="btn" data-all>Delete everything</button>':''}<a class="btn" style="display:inline-flex;align-items:center" href="terms.html">Terms and privacy</a></div></section>`;
 }
 (async()=>{
   try{db=await idb();all=await tx('readonly',s=>s.getAll())}catch(e){}
