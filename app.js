@@ -14,7 +14,7 @@ const VS=[
 ['2020-02-19','Hudson Clinic',1,[['Iron',[['ferritin',18]]],['Blood count',[['hgb',12.2]]],['Inflammation',[['crp',3]]]]],
 ['2019-05-07','Bayou Medical',1,[['Vitamins and iron',[['ferritin',27,13,150],['vitd',19],['b12',365]]]]]];
 // ---- hospitals. Client IDs are public identifiers, not secrets.
-const TEST_ID='f49c6860-b4ba-4808-9a49-cdae86cbf5b9',LIVE_ID=''; // LIVE_ID: Epic's production client ID, once approved
+const TEST_ID='f49c6860-b4ba-4808-9a49-cdae86cbf5b9',LIVE_ID='c1237658-68b9-4fb9-87e8-aeed9ce7c23a'; // test and production client IDs issued by Epic
 const H={
   test:{n:'Epic test system',u:'https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4',test:1},
   hss:{n:'Hospital for Special Surgery',u:'https://epicproxy.et0927.epichosted.com/FHIRProxy/api/FHIR/R4'},
