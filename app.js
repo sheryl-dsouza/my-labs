@@ -20,6 +20,11 @@ const H={
   hss:{n:'Hospital for Special Surgery',u:'https://epicproxy.et0927.epichosted.com/FHIRProxy/api/FHIR/R4'},
   hm:{n:'Houston Methodist',u:'https://epicproxy.et0922.epichosted.com/FHIRProxy/HM/api/FHIR/R4'},
   nyu:{n:'NYU Langone',u:'https://epicfhir.nyumc.org/FHIRPRD/api/FHIR/R4'}};
+// hospitals the person added, chosen from Epic's public directory (hospitals.json, December 4, 2026)
+const addH=x=>{H[x.id]={n:x.n,u:x.u,a:x.a,t:x.t,own:1}};
+let mineH=[];try{mineH=JSON.parse(localStorage.getItem('added'))||[];mineH.forEach(addH)}catch(e){mineH=[]}
+const saveH=()=>{try{localStorage.setItem('added',JSON.stringify(mineH))}catch(e){}};
+const hid=x=>{let n=2166136261;for(const c of x[0]+x[1])n=Math.imul(n^c.charCodeAt(0),16777619)>>>0;return'e'+n.toString(36)+'z'};
 let T=TS,V=VS,R=[],all=[],docs=[],mine=false,set='mine';
 // real records, Epic's made-up patients and samples are never shown together
 const pick=()=>{docs=all.filter(o=>!!o.test===(set==='test'))};
@@ -169,8 +174,10 @@ document.addEventListener('click',e=>{
   if(d.pdf)view(d.pdf,d.pt,d.fi);
   if(d.go){if(keys[d.go])refresh(d.go);else connect(d.go).catch(e=>toast(e.message))}
   if('all' in d){if(b.dataset.sure)wipe();else{b.dataset.sure=1;b.textContent='Tap again to delete everything here'}}
-  if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent='Tap again to remove its results'}}
+  if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent=all.some(o=>o.src===d.off)?'Tap again to remove its results':'Tap again to remove'}}
   if('csv' in d)csv();
+  if('find' in d)find();
+  if(d.ah){const x=dir[d.ah],o={id:hid(x),n:x[0],u:x[1],a:x[2],t:x[3]};addH(o);mineH.push(o);saveH();$('add').close();msg=`${o.n} added. Tap Connect to sign in.`;route(true)}
   if(d.who){const p=pend;pend=null;if(d.who==='yes'&&p)keep(p.h,p.list,p.note);else{msg='Nothing was added.';route()}}
   if('x' in d)$('dlg').close();
   if(d.z){zoom=Math.max(1,Math.min(4,zoom+.5*d.z));fit()}
@@ -181,7 +188,7 @@ document.addEventListener('click',e=>{
   if('sv' in d)save();
   if(d.del){if(b.dataset.sure)remove(d.del);else{b.dataset.sure=1;b.textContent='Tap again to delete the report and its PDF'}}
 });
-document.addEventListener('input',e=>{const i=e.target.id;if(i==='q'){S.q=e.target.value;list()}if(i==='ca'||i==='cb'){S[i[1]]=e.target.value;compare()}snap()});
+document.addEventListener('input',e=>{const i=e.target.id;if(i==='hs'&&dir)look();if(i==='q'){S.q=e.target.value;list()}if(i==='ca'||i==='cb'){S[i[1]]=e.target.value;compare()}snap()});
 $('pf').addEventListener('change',e=>{const f=e.target.files[0];if(f)take(f)});
 // ---- files stay in this browser
 let zoom=1,draft=null,db=null,run=0;
@@ -241,7 +248,7 @@ async function take(f){
   if(f.size>5e7)return toast('That file is over 50 MB. Try a smaller one.');
   toast('Reading PDF…');const data=await f.arrayBuffer();let x;
   try{x=await extract(await openPdf(data))}catch(e){return toast(why(e))}
-  $('toast').textContent='';draft={name:f.name,data};
+  $('toast').textContent='';$('an').textContent='Add a PDF';draft={name:f.name,data};
   $('form').innerHTML=`<div class="w"><p class="note"><b>${esc(f.name)}</b><br>This file stays in this browser on this device. It is not uploaded anywhere.</p><button class="btn" data-dv>View PDF</button>
    <div class="two" style="margin-top:14px"><label for="fd">Date collected<input type="date" id="fd" value="${x.d}"></label><label for="fh">Hospital or lab<input id="fh" autocomplete="off"></label></div>
    <h2 style="font-size:22px;margin-top:26px">${x.vals.length?`${x.vals.length} value${x.vals.length>1?'s':''} found`:'No values found'}</h2><p class="s" style="margin-bottom:12px">${x.vals.length?'Check each one against the PDF and fix anything misread. Nothing is saved yet.':x.words<40?'This looks like a scan, so its text cannot be read here. You can type values in, or save just the PDF.':'You can type values in, or save just the PDF.'}</p>
@@ -275,6 +282,7 @@ const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').
 const rnd=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const oauth=u=>u.replace(/\/api\/FHIR\/R4$/,'')+'/oauth2/';
 async function ends(h){ // sign-in addresses must stay on the hospital's own server
+  if(h.t)return{a:h.a,t:h.t};
   const o=new URL(h.u).origin,d={a:oauth(h.u)+'authorize',t:oauth(h.u)+'token'};
   try{const c=await (await fetch(h.u+'/.well-known/smart-configuration',{headers:{Accept:'application/json'}})).json(),ok=x=>{try{return new URL(x).origin===o}catch(e){return false}};
     return{a:ok(c.authorization_endpoint)?c.authorization_endpoint:d.a,t:ok(c.token_endpoint)?c.token_endpoint:d.t}}catch(e){return d}
@@ -311,7 +319,7 @@ async function stay(id,token,pid,t){
   const h=H[id];
   try{
     const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['sign','verify']),j=await crypto.subtle.exportKey('jwk',kp.publicKey),kid=rnd();
-    const r=await fetch(oauth(h.u)+'register',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({software_id:h.test?TEST_ID:LIVE_ID,jwks:{keys:[{kty:j.kty,e:j.e,n:j.n,kid}]}})});
+    const r=await fetch(t.replace(/token$/,'register'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({software_id:h.test?TEST_ID:LIVE_ID,jwks:{keys:[{kty:j.kty,e:j.e,n:j.n,kid}]}})});
     if(!r.ok)return false;
     const c=await r.json();if(!c.client_id)return false;
     const k={id,cid:c.client_id,kid,key:kp.privateKey,t,pid};db??=await idb();await tx('readwrite',s=>s.put(k),'keys');keys[id]=k;return true;
@@ -419,12 +427,12 @@ async function disconnect(id){
   try{await forget(id);db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
   const gone=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
   try{localStorage.removeItem('seen-'+id);if(!all.some(o=>o.src&&!!o.test===!!H[id].test))localStorage.removeItem('who-'+(H[id].test?'test':'mine'))}catch(e){}
-  setFav(fav.filter(k=>!gone.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;route();
+  setFav(fav.filter(k=>!gone.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
 }
 async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
-  try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav)/.test(k))localStorage.removeItem(k)}catch(e){}
-  fav=[];all=[];use('sample');msg='Everything on this device was deleted.';route();
+  try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$)/.test(k))localStorage.removeItem(k)}catch(e){}
+  for(const x of mineH)delete H[x.id];mineH=[];fav=[];all=[];use('sample');msg='Everything on this device was deleted.';route();
 }
 function csv(){
   const c=x=>{x=String(x??'');if(/^[=+@\t\r]|^-(?!\d)/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};
@@ -432,13 +440,25 @@ function csv(){
   for(const o of [...docs].sort((a,b)=>b.d.localeCompare(a.d)))for(const x of o.vals)rows.push([o.d,o.hosp,x.panel||'',x.name,x.v,x.unit,x.lo,x.hi,x.norm,x.flag]);
   const u=URL.createObjectURL(new Blob(['\ufeff'+rows.map(l=>l.map(c).join(',')).join('\r\n')],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download='my-labs.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);
 }
+let dir=null;
+async function find(){
+  $('an').textContent='Add a hospital';$('form').innerHTML='<div class="w"><input type="search" id="hs" placeholder="Hospital or clinic name" aria-label="Hospital or clinic name" autocomplete="off"><div id="hr"><p class="s">Loading the list…</p></div></div>';$('add').showModal();
+  try{dir??=await (await fetch('hospitals.json')).json()}catch(e){if($('hr'))$('hr').innerHTML='<p class="s">The list did not load. Check your connection and try again.</p>';return}
+  look();
+}
+function look(){
+  if(!$('hr'))return;const w=$('hs').value.toLowerCase().split(/\s+/).filter(Boolean),hit=w.length?dir.map((x,i)=>[x,i]).filter(([x])=>w.every(q=>x[0].toLowerCase().includes(q))):[];
+  const got=x=>Object.values(H).some(h=>h.u===x[1]&&(!h.own||h.n===x[0]));
+  $('hr').innerHTML=!w.length?`<p class="s">Search ${dir.length} hospitals and clinics that use MyChart.</p>`:hit.slice(0,30).map(([x,i])=>`<button class="pk" data-ah="${i}" ${got(x)?'disabled':''}><b>${esc(x[0])}</b><small>${got(x)?'Already on your list':esc(new URL(x[1]).host)}</small></button>`).join('')+(hit.length>30?`<p class="s">${hit.length-30} more. Keep typing to narrow it down.</p>`:'')||'<p class="s">Not found. Try a shorter name or the health system\'s name. If it does not use MyChart, add its labs with Add PDF on the Results page.</p>';
+}
 function hospitals(){
   head('Hospitals','You sign in on the hospital\'s own page. This site never sees your password.');
   const at=id=>{let t='';try{t=localStorage.getItem('seen-'+id)}catch(e){}return t?new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):''};
   $('main').innerHTML=(msg?`<p class="note" aria-live="polite">${esc(msg)}</p>`:'')+
    (pend?`<div class="note"><b>This record has a different last name or birth date.</b><p>Only add it if it is yours.</p><div class="ac" style="margin-top:10px"><button class="btn p" data-who="no">Do not add</button><button class="btn" data-who="yes">It is mine, add it</button></div></div>`:'')+
    Object.entries(H).map(([id,h])=>{const n=all.filter(o=>o.src===id).reduce((a,o)=>a+o.vals.length,0),on=at(id),ready=h.test?TEST_ID:LIVE_ID;
-    return `<section class="hc"><h2>${h.n}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}.${keys[id]?' Staying connected.':''}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${keys[id]?'Refresh':on?'Sign in to refresh':'Connect'}</button>`:''}${(on||keys[id])&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
+    return `<section class="hc"><h2>${esc(h.n)}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}.${keys[id]?' Staying connected.':''}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${keys[id]?'Refresh':on?'Sign in to refresh':'Connect'}</button>`:''}${(on||keys[id]||h.own)&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
+   `<section class="hc"><button class="btn p" data-find>Add a hospital</button></section>`+
    `<section class="hc"><h2>On this device</h2><p class="s">Results are saved in this browser only. Keep your device locked.</p><div class="ac">${docs.length&&mine?'<button class="btn" data-csv>Export spreadsheet</button>':''}${all.length?'<button class="btn" data-all>Delete everything</button>':''}<a class="btn" style="display:inline-flex;align-items:center" href="terms.html">Terms and privacy</a></div></section>`;
 }
 (async()=>{
