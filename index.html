@@ -53,7 +53,7 @@ svg.c{display:block;width:100%;height:220px;margin-top:16px}
 select{width:100%;height:46px;font-size:16px;margin-top:4px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:0 8px;color:var(--ink)}
 .two strong{display:block;font-size:30px;line-height:1.2;margin-top:8px}.diff{font-weight:700;margin-top:10px}
 .pdf{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:16px 0}
-.empty{padding:48px 0;text-align:center}
+.empty .btn{min-width:150px;justify-content:center}.empty{padding:48px 0;text-align:center}
 nav{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line)}
 nav div{display:grid;grid-template-columns:repeat(3,1fr)}
 nav a{min-height:58px;display:grid;place-items:center;font-weight:500;color:var(--soft);border-top:4px solid transparent}
@@ -79,4 +79,4 @@ dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:100%;max-hei
 <dialog id="dlg" aria-label="PDF viewer"><div class="dt"><span id="dn"></span><button data-z="-1" aria-label="Zoom out">−</button><button data-z="1" aria-label="Zoom in">+</button><button data-x>Close</button></div><div id="pages" tabindex="0"></div></dialog>
 <dialog id="add" aria-label="Add a PDF"><div class="dt"><span id="an">Add a PDF</span><button data-ax>Cancel</button></div><div id="form"></div></dialog>
 <input type="file" id="pf" accept="application/pdf,.pdf" hidden>
-<script src="pdf.min.js"></script><script src="reader.js?v=8"></script><script src="app.js?v=8"></script></body></html>
+<script src="pdf.min.js"></script><script src="reader.js?v=8"></script><script src="app.js?v=9"></script></body></html>

@@ -1,19 +1,10 @@
 'use strict';
 
 const $=i=>document.getElementById(i);
-// id: name, unit, normal low, normal high, decimals (or a normal text value)
-const TS={ferritin:['Ferritin','ng/mL',15,150,0],vitd:['Vitamin D','ng/mL',30,100,0],b12:['Vitamin B12','pg/mL',200,900,0],hgb:['Hemoglobin','g/dL',12,16,1],crp:['C-reactive protein','mg/L',0,8,0],esr:['Sedimentation rate','mm/hr',0,20,0],glu:['Glucose','mg/dL',70,99,0],creat:['Creatinine','mg/dL',.5,1.1,1],alt:['ALT','U/L',7,40,0],ca:['Calcium','mg/dL',8.6,10.2,1],ucol:['Color, urine','','Yellow'],uclar:['Clarity, urine','','Clear'],usg:['Specific gravity, urine','',1,1.03,3],uph:['pH, urine','',5,8,1]};
-// date, hospital, has PDF, panels; a result may carry its own lab's range
-const VS=[
-['2026-12-22','Lakeside Health',1,[['Vitamins and iron',[['ferritin',11],['vitd',34],['b12',510]]]]],
-['2026-12-15','Hudson Clinic',1,[['Inflammation',[['crp',14],['esr',22]]],['Urinalysis',[['ucol','Yellow'],['uclar','Cloudy'],['usg',1.017],['uph',6]]]]],
-['2026-04-30','Hudson Clinic',0,[['Metabolic panel',[['glu',91],['creat',.8],['alt',24],['ca',9.4]]],['Inflammation',[['crp',5],['esr',14]]],['Urinalysis',[['ucol','Yellow'],['uclar','Clear'],['usg',1.012],['uph',6]]]]],
-['2025-03-11','Bayou Medical',1,[['Vitamins and iron',[['ferritin',22,13,150],['vitd',24],['b12',480]]],['Blood count',[['hgb',12.6]]]]],
-['2023-06-08','Lakeside Health',1,[['Vitamins and iron',[['ferritin',31],['vitd',29]]],['Blood count',[['hgb',12.9]]],['Metabolic panel',[['glu',88],['creat',.7]]]]],
-['2021-09-14','Bayou Medical',0,[['Vitamins and iron',[['ferritin',12,13,150],['b12',402]]],['Blood count',[['hgb',11.6]]]]],
-['2020-02-19','Hudson Clinic',1,[['Iron',[['ferritin',18]]],['Blood count',[['hgb',12.2]]],['Inflammation',[['crp',3]]]]],
-['2019-05-07','Bayou Medical',1,[['Vitamins and iron',[['ferritin',27,13,150],['vitd',19],['b12',365]]]]]];
 // ---- hospitals. Client IDs are public identifiers, not secrets.
+// Epic's test system is for checking the site only: open the site with #testmode to turn it on, #testmode-off to turn it off
+let dev=false;try{if(location.hash==='#testmode')localStorage.setItem('dev','1');if(location.hash==='#testmode-off')localStorage.removeItem('dev');dev=!!localStorage.getItem('dev')}catch(e){}
+if(/^#testmode/.test(location.hash))history.replaceState(null,'',location.pathname+'#hospitals');
 const TEST_ID='f49c6860-b4ba-4808-9a49-cdae86cbf5b9',LIVE_ID='c1237658-68b9-4fb9-87e8-aeed9ce7c23a'; // test and production client IDs issued by Epic
 const H={
   test:{n:'Epic test system',u:'https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4',test:1},
@@ -25,12 +16,13 @@ const addH=x=>{H[x.id]={n:x.n,u:x.u,a:x.a,t:x.t,own:1}};
 let mineH=[];try{mineH=JSON.parse(localStorage.getItem('added'))||[];mineH.forEach(addH)}catch(e){mineH=[]}
 const saveH=()=>{try{localStorage.setItem('added',JSON.stringify(mineH))}catch(e){}};
 const hid=x=>{let n=2166136261;for(const c of x[0]+x[1])n=Math.imul(n^c.charCodeAt(0),16777619)>>>0;return'e'+n.toString(36)+'z'};
-let T=TS,V=VS,R=[],all=[],docs=[],mine=false,set='mine';
-// real records, Epic's made-up patients and samples are never shown together
+let T={},V=[],R=[],all=[],docs=[],mine=true,set='mine';
+if(!dev)delete H.test;
+// real records and Epic's test patients are never shown together
 const pick=()=>{docs=all.filter(o=>!!o.test===(set==='test'))};
-const sets=()=>[all.some(o=>!o.test)&&'mine',all.some(o=>o.test)&&'test','sample'].filter(Boolean);
-const use=x=>{mine=x!=='sample';set=x==='test'?'test':'mine';pick();build()};
-const setName={mine:'your results',test:"Epic's made-up test patient",sample:'samples'},now=()=>mine?set:'sample';
+const sets=()=>[all.some(o=>!o.test)&&'mine',all.some(o=>o.test)&&'test'].filter(Boolean);
+const use=x=>{set=x==='test'?'test':'mine';pick();build()};
+const setName={mine:'your results',test:"Epic's made-up test patient"},now=()=>set;
 const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const isNum=v=>/^-?\d+(\.\d+)?$/.test(v),nn=v=>isNum(String(v).trim())?+v:null;
 // same test only when name and unit agree
@@ -51,20 +43,14 @@ function build(){
         R.push({k:vid+'-'+t,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(x.unit),at:x.at,
           crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
       }}
-  }else{
-    T=TS;V=VS.map(v=>[...v,v[0]]);
-    for(const [d,hosp,,ps] of V)for(const [panel,rs] of ps)for(const [t,v,lo=T[t][2],hi=T[t][3]] of rs){
-      const num=typeof v==='number';
-      R.push({k:d+'-'+t,vid:d,d,hosp,panel,t,v,num,lo,hi,name:T[t][0],unit:T[t][1],flag:num?flagOf(v,lo,hi):v===lo?'':'Abnormal'});
-    }
   }
   for(const r of R)r.prev=hist(r.t).find(x=>x.d<r.d);
 }
 const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const fx=(r,v=r.v)=>r.num?v.toFixed(T[r.t][4]):v;
 const range=r=>!r.num?(r.lo?'Normal '+esc(r.lo):'No range given'):r.lo!=null&&r.hi!=null?`Normal ${fx(r,r.lo)}–${fx(r,r.hi)}`:r.hi!=null?`Normal up to ${r.hi}`:r.lo!=null?`Normal ${r.lo} or more`:'No range given';
-let S={f:'all',q:'',a:'',b:'',t:''},fav=['2026-12-22-ferritin','2019-05-07-ferritin','2025-03-11-vitd'];
-try{fav=JSON.parse(localStorage.getItem('labs-fav'))||fav}catch(e){}
+let S={f:'all',q:'',a:'',b:'',t:''},fav=[];
+try{fav=(JSON.parse(localStorage.getItem('labs-fav'))||fav).filter(k=>k[0]==='u')}catch(e){}
 const snap=()=>0;
 
 const star=r=>`<button class="h" data-h="${r.k}" aria-pressed="${fav.includes(r.k)}" aria-label="Star ${r.name}, ${day(r.d)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/></svg></button>`;
@@ -88,7 +74,8 @@ function list(){
   $('tl').innerHTML=h||'<p class="empty s">No results match. Try another name or choose All.</p>';
 }
 function results(){
-  head('Results',set==='test'&&mine?"Epic's made-up test patient, not you. Tap any test to see its history.":mine?'Tap any test to see its history.':'Made-up samples. Connect a hospital to see your own.');
+  head('Results',set==='test'&&mine?"Epic's made-up test patient, not you. Tap any test to see its history.":docs.length?'Tap any test to see its history.':'Your labs from every hospital, in one place.');
+  if(!all.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">No results yet</h2><p class="s" style="margin:6px 0 18px">Connect a hospital, or add a lab PDF.</p><div class="ac" style="justify-content:center"><a class="btn p" style="display:inline-flex;align-items:center" href="#hospitals">Connect a hospital</a><button class="btn" data-up>Add PDF</button></div></div>';return}
   $('main').innerHTML='<input type="search" id="q" placeholder="Search, such as ferritin" aria-label="Search results"><div class="chips" style="padding:4px 0 12px">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button class="btn" data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'<button class="btn p" data-up>Add PDF</button></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
   $('q').value=S.q;list();
 }
@@ -134,14 +121,14 @@ function chart(){
 function report(vid,t){
   const v=V.find(x=>x[4]===vid),d=v[0],rs=R.filter(r=>r.vid===vid);
   const more=mine&&docs.find(o=>o.id===vid).more||[];
-  head(day(d),`${v[1]}. ${mine?set==='test'?'Test patient, not you':'Full report':'Sample data'}.`,['#reports','Results']);
+  head(day(d),`${v[1]}. ${set==='test'?'Test patient, not you':'Full report'}.`,['#reports','Results']);
   $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
    more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
    v[3].map(([p])=>`<div class="g">${p}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
-  head('Starred','Results you starred, next to the latest value. '+(mine?'':'Sample data.'));
+  head('Starred','Results you starred, next to the latest value. ');
   const ts=Object.keys(T).filter(t=>hist(t).some(r=>fav.includes(r.k)));
   $('main').innerHTML=ts.map(t=>{const h=hist(t),n=h[0];
     return `<section><div class="day"><div><h2>${n.name}</h2><span class="s">Latest ${esc(cutv(fx(n)))} ${n.unit}, ${day(n.d)}</span></div>${n.flag?`<span class="b">${n.flag}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)+' · '+r.hosp})).join('')}</section>`}).join('')||'<div class="empty"><p>No starred results yet.</p><p class="s">Tap the star beside any result to keep it here.</p></div>';
@@ -150,7 +137,7 @@ const pos={};let cur='';
 function route(keep){
   const h=location.hash.slice(1)||'reports',m=h.match(/^r-(\d{4}-\d\d-\d\d|u\w+)(?:-(\w+))?$/);
   const y=keep===true?scrollY:pos[h]||0;cur=h;scrollTo(0,0);
-  if(m){const o=all.find(o=>o.id===m[1]),x=m[1][0]!=='u'?'sample':o?o.test?'test':'mine':'';if(x&&x!==now())use(x)}
+  if(m){const o=all.find(o=>o.id===m[1]),x=o?o.test?'test':'mine':'';if(x&&x!==now())use(x)}
   if(m&&V.some(v=>v[4]===m[1]))report(m[1],keep===true?'':m[2]);
   else if(h==='starred')starred();else if(h==='hospitals')hospitals();else results();
   if(opened[h])open(opened[h]);
@@ -213,9 +200,6 @@ async function show(name,data,at){
 }
 function view(vid,t,fi){
   if(mine){const o=docs.find(x=>x.id===vid);if(fi)return show(o.more[fi].name,o.more[fi].data);return show(o.name,o.data,t&&R.find(r=>r.k===vid+'-'+t)?.at)}
-  const v=V.find(x=>x[4]===vid);stage('Sample PDF');
-  $('pages').innerHTML=`<div class="pg"><h2>Laboratory report</h2><p>${v[1]} (invented)<br>Collected ${day(v[0])}<br>Sample page, not a real medical record</p><table><tr><th>Test</th><th>Result</th><th>Flag</th></tr>${R.filter(r=>r.vid===vid).map(r=>`<tr class="${r.t===t?'hit':''}"><td>${r.name}<br><small>${range(r)}</small></td><td>${fx(r)} ${r.unit}</td><td>${r.flag}</td></tr>`).join('')}</table></div>`;
-  $('pages').querySelector('.hit')?.scrollIntoView({block:'center'});
 }
 // ---- reading values out of a PDF; everything is a suggestion until saved
 const inp=(l,n,v='',x='')=>`<label>${l}<input data-n="${n}" value="${esc(v)}" ${x}></label>`;
@@ -244,7 +228,7 @@ async function save(){
   let kept=true;try{db??=await idb();await tx('readwrite',s=>s.put(o))}catch(e){kept=false}
   all=all.filter(z=>z.id!==o.id);all.push(o);draft=null;S.f='all';S.q='';use('mine');$('add').close();
   if(location.hash==='#reports'||!location.hash)route();else location.hash='reports';
-  toast(kept?'Saved. Showing your PDFs, samples hidden.':'Added, but this browser will not keep it after you close the page.');
+  toast(kept?'Saved.':'Added, but this browser will not keep it after you close the page.');
 }
 async function remove(id){
   try{if(db)await tx('readwrite',s=>s.delete(id))}catch(e){return toast('Could not delete it. Try again.')}
@@ -395,7 +379,7 @@ async function attach(id,h,out,reps,files,get,note){
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 async function keep(id,list,note,quiet){
   let ok=true;try{db??=await idb();await tx('readwrite',s=>{for(const o of all)if(o.src===id)s.delete(o.id);let q;for(const o of list)q=s.put(o);return q||s.count()})}catch(e){ok=false}
-  all=[...all.filter(o=>o.src!==id),...list];use(quiet?now():H[id].test?'test':list.length||all.some(o=>!o.test)?'mine':'sample');
+  all=[...all.filter(o=>o.src!==id),...list];use(quiet?now():H[id].test?'test':'mine');
   try{localStorage.setItem('seen-'+id,new Date().toISOString())}catch(e){}
   const n=list.reduce((a,o)=>a+o.vals.length,0);
   msg=(n||list.length?`${H[id].n}: ${n} results from ${list.length} report${list.length===1?'':'s'}.`:`${H[id].n} sent no lab results.`)+(note.length?` Could not get: ${note.join(', ')}.`:'')+(note.left?` Left out ${note.left} scan or heart study result${note.left>1?'s':''}, since this site is for labs.`:'')+(ok?'':' This browser will not keep them after you close the page.');busy='';route(!!quiet);
@@ -409,7 +393,7 @@ async function disconnect(id){
 async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
   try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$)/.test(k))localStorage.removeItem(k)}catch(e){}
-  for(const x of mineH)delete H[x.id];mineH=[];fav=[];all=[];use('sample');msg='Everything on this device was deleted.';route();
+  for(const x of mineH)delete H[x.id];mineH=[];fav=[];all=[];use('mine');msg='Everything on this device was deleted.';route();
 }
 function csv(){
   const c=x=>{x=String(x??'');if(/^[=+@\t\r]|^-(?!\d)/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};
@@ -441,6 +425,7 @@ function hospitals(){
 (async()=>{
   try{db=await idb();all=await tx('readonly',s=>s.getAll())}catch(e){}
   try{for(const k of await tx('readonly',s=>s.getAll(),'keys'))keys[k.id]=k}catch(e){}
+  if(!dev&&(all.some(o=>o.test)||keys.test)){try{await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.test)q=s.delete(o.id);return q});await forget('test');for(const k of ['seen-test','who-test'])localStorage.removeItem(k)}catch(e){}all=all.filter(o=>!o.test);delete keys.test}
   use(sets()[0]);await back();route();
   for(const id of Object.keys(keys)){let t=0;try{t=+new Date(localStorage.getItem('seen-'+id))}catch(e){}if(Date.now()-t>6*36e5)await refresh(id,true)}
 })();
