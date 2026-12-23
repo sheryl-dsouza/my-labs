@@ -222,7 +222,7 @@ async function save(){
   const d=$('fd').value,hosp=$('fh').value.trim(),bad=t=>$('fe').textContent=t;
   if(!d)return bad('Add the date collected.');if(!hosp)return bad('Add the hospital or lab.');
   const vals=[];
-  for(const el of $('vals').children){const raw=JSON.parse(el.dataset.raw),g=n=>el.querySelector(`[data-n=${n}]`).value.trim(),x={name:g('name'),v:g('v'),unit:g('unit'),lo:g('lo'),hi:g('hi'),norm:'',at:raw.at};
+  for(const el of $('vals').children){const raw=JSON.parse(el.dataset.raw),g=n=>el.querySelector(`[data-n=${n}]`).value.trim(),x={name:g('name'),v:g('v'),unit:g('unit'),lo:g('lo'),hi:g('hi'),norm:'',at:raw.at,panel:raw.panel||''};
     if(!x.name&&!x.v)continue;if(!x.name||!x.v)return bad('Each value needs a test name and a result.');
     if(!isNum(x.v)){x.norm=isNum(x.lo)?'':x.lo;}
     x.flag=['v','lo','hi'].every(n=>x[n]===(n==='lo'?raw.norm||raw.lo:raw[n]))?raw.flag:'';vals.push(x)}

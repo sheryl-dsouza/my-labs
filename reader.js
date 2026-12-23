@@ -32,7 +32,7 @@ function blocks(L){
     let name=near.t;const up=above.length>1?above[0]:null;
     if(up&&up.p===near.p&&near.y-up.y<near.h*1.7&&Math.abs(up.x-near.x)<3&&Math.abs(up.h-near.h)<.6&&goodName(up.t)&&k>0)name=up.t+' '+name;
     name=nameOf(name);if(!goodName(name))return;
-    const body=L[i].t.match(NORM)[1],r=span(body)||{lo:'',hi:'',unit:'',norm:body.trim()};
+    const body=L[i].t.match(NORM)[1].trim(),nu=body.match(/^(.*[A-Za-z+]) (\S+)$/),r=span(body)||(nu&&/[\/%]/.test(nu[2])&&UNIT.test(nu[2])?{lo:'',hi:'',unit:nu[2],norm:nu[1]}:{lo:'',hi:'',unit:'',norm:body});
     const next=at[k+1]??L.length,stop=k+1<at.length?next-1:Math.min(L.length,i+7);
     let best=null,edge=null,said=false,f='';
     for(let j=i+1;j<stop;j++){
@@ -43,18 +43,31 @@ function blocks(L){
       if(s){if(s.flag)f=s.flag;const e=!said&&(+s.v===+r.lo||+s.v===+r.hi);if(!e){best={...s,j};break}edge??={...s,j};continue}
       const ns=t.match(new RegExp(N,'g'));
       if(ns&&/^[\d.\s]+$/.test(t)){const o=ns.filter(n=>+n!==+r.lo&&+n!==+r.hi);if(o.length===1){best={v:o[0],unit:'',j};break}continue}
-      if((said||r.norm||isWord(t))&&t.length<=120){const w=t.match(/^(.+?)\s+(abnormal|critical|high|low)$/i);if(w&&!isWord(t)){t=w[1];f=flag(w[2])}best={v:t,unit:'',j};break}
+      if((said||r.norm||isWord(t))&&t.length<=120){const w=t.match(/^(.+?)\s+(abnormal|critical|high|low)$/i);if(w&&!isWord(t)){t=w[1];f=flag(w[2])}else{const[z,e]=more(L,j,stop);t=z||t;j=e}best={v:t,unit:'',j};break}
     }
     best??=edge;if(!best)return;
     for(let j=best.j+1;j<Math.min(stop,best.j+3)&&!f;j++)if(FLAG.test(L[j].t))f=flag(L[j].t);
     for(let j=i-1;j<=best.j;j++)L[j].used=1;from=best.j+1;
-    out.push({name,v:best.v,unit:best.unit||r.unit,lo:r.lo,hi:r.hi,norm:r.norm,flag:f,at:{p:L[i].p,y:L[i-1].y/L[i].H}});
+    out.push({name,v:best.v,unit:best.unit||r.unit,lo:r.lo,hi:r.hi,norm:r.norm,flag:f,at:{p:L[i].p,y:L[i-1].y/L[i].H},x:L[i].x});
   });
   // results with no normal range: a name, then "Value ..."
-  L.forEach((l,i)=>{const m=!l.used&&i&&!L[i-1].used&&l.t.match(/^(?:your )?value\s*:?\s*(.*)$/i);if(!m)return;const v=m[1]||L[i+1]?.t||'',n=nameOf(L[i-1].t),s=single(v);
-    if(goodName(n)&&v&&v.length<=120)out.push({name:n,v:s?s.v:v,unit:s?s.unit:'',lo:'',hi:'',norm:'',flag:s?s.flag:'',at:{p:l.p,y:L[i-1].y/l.H},i})});
-  return out.sort((a,b)=>a.at.p-b.at.p||a.at.y-b.at.y);
+  L.forEach((l,i)=>{const m=!l.used&&i&&!L[i-1].used&&l.t.match(/^(?:your )?value\s*:?\s*(.*)$/i);if(!m)return;const k=m[1]?i:i+1;if(!L[k]||L[k].used)return;const[v,e]=more(L,k,L.length),n=nameOf(L[i-1].t),s=single(v),g=L[e+1]&&FLAG.test(L[e+1].t)?flag(L[e+1].t):'';
+    if(goodName(n)&&v&&v.length<=1500){for(let z=i-1;z<=e;z++)L[z].used=1;out.push({name:n,v:s?s.v:v,unit:s?s.unit:'',lo:'',hi:'',norm:'',flag:g||(s?s.flag:''),at:{p:l.p,y:L[i-1].y/l.H},x:L[i-1].x})}});
+  return out.sort((a,b)=>a.at.p-b.at.p||(Math.abs(a.at.y-b.at.y)<.008?a.x-b.x:a.at.y-b.at.y)).map(({x,...v})=>v);
 }
+// MyChart prints cards two across: read each column top to bottom, not straight across the page
+function columns(L){
+  const out=[];
+  for(const p of [...new Set(L.map(l=>l.p))]){
+    const ls=L.filter(l=>l.p===p),xs=[];
+    for(const l of ls)for(const c of l.c)if(NORM.test(c.t)){const x=xs.find(x=>Math.abs(x.x-c.x)<12);x?x.n++:xs.push({x:c.x,n:1})}
+    const left=xs.map(x=>x.x).sort((a,b)=>a-b);if(left.length<2){out.push(...ls);continue}
+    left.forEach((x,k)=>{for(const l of ls){const c=l.c.filter(c=>(k===0||c.x>=x-6)&&(k===left.length-1||c.x<left[k+1]-6));if(c.length)out.push({...l,x:c[0].x,c,t:c.map(z=>z.t).join(' ')})}});
+  }
+  return out;
+}
+// a written result can wrap over several lines
+const more=(L,j,stop)=>{let t=tidy(L[j].t).replace(/^(?:your )?value\s*:?\s*/i,'');if(t.length<25)return[t,j];while(j+1<stop&&L[j+1]?.p===L[j].p&&L[j+1].y-L[j].y<L[j].h*1.9&&L[j+1].y>L[j].y&&!FLAG.test(L[j+1].t)&&!NORM.test(L[j+2]?.t||'')&&t.length<1500)t+=' '+tidy(L[++j].t);return[t,j]};
 // ---- tables: one result per row
 function rows(L){
   const out=[];let head=null;
@@ -132,7 +145,10 @@ async function read(pdf){
   const edge=l=>l.y/l.H<.08||l.y/l.H>.92,sig=l=>l.t.replace(/\d+/g,'#'),n={};for(const l of L)if(edge(l))(n[sig(l)]??=new Set).add(l.p);
   const text=L.map(l=>l.t).join('\n');
   for(let i=L.length-1;i>=0;i--)if(edge(L[i])&&(n[sig(L[i])].size>1||/https?:\/\/|^page \d|^\d+ ?\/ ?\d+$|^\d{1,2}\/\d{1,2}\/\d\d, \d/i.test(L[i].t)))L.splice(i,1);
-  let vals=blocks(L);if(vals.length<1)vals=rows(L);else vals=[...vals,...rows(L.filter(l=>!l.used)).filter(x=>x.lo||x.hi).filter(x=>!vals.some(v=>v.name===x.name))];
+  const C=columns(L);let vals=blocks(C);
+  // the page title names the panel
+  const big=L.filter(l=>l.p===1).slice(0,14),mh=Math.max(...big.map(l=>l.h)),tl=big.filter(l=>l.h>mh*.95&&goodName(nameOf(l.t))&&!C.some(c=>c.used&&c.p===1&&c.y===l.y)).slice(0,2),title=mh>1.25*(L.map(l=>l.h).sort((a,b)=>a-b)[L.length>>1]||mh)?tl.map(l=>nameOf(l.t)).join(' '):'';
+  if(title)vals.forEach(v=>v.panel=title);if(vals.length<1)vals=rows(L);else vals=[...vals,...rows(C.filter(l=>!l.used)).filter(x=>x.lo||x.hi).filter(x=>!vals.some(v=>v.name===x.name))];
   const seen=new Set;vals=vals.filter(v=>{const k=v.name.toLowerCase()+'|'+v.v+'|'+v.unit;return!seen.has(k)&&seen.add(k)});
   return{vals,d:dateOf(L),lab:labOf(text),words:text.trim().length,lines:L};
 }
