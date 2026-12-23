@@ -48,7 +48,7 @@ function labPdf({days,rows,starred,day,fx,range,test}){
     const title=more=>{put(day(d.d)+(more?', continued':''),M,y+6,13,INK,true);font(13,true);const w=doc.getTextWidth(day(d.d)+(more?', continued':''));put(wrap(d.hosp,R-M-w-90,9.5)[0]||'',M+w+10,y+6,9.5,SOFT);const n=rs.filter(r=>fl(r)).length;if(n)put(`${n} flagged`,R,y+6,9.5,AMB,true,{align:'right'});y+=24;heads()};
     title();
     if(!rs.length){put('PDF saved without separate values.',X.name,y+17,9.5,SOFT);y+=26;continue}
-    for(const p of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;
+    for(const p of ps){const a=rs.filter(r=>r.panel===p),g=[...a.filter(r=>r.crit),...a.filter(r=>r.flag&&!r.crit),...a.filter(r=>!r.flag)];if(!g.length)continue;
       {const h=plan(g[0]).h;if(y+20+Math.min(h,200)>B){page();title(1)}put(wrap(p,R-M-10,11,true)[0],M,y+16,11,TOP,true);y+=24}
       for(const r of g)flow(plan(r),()=>title(1))}
   }
