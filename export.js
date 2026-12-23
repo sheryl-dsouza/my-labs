@@ -41,17 +41,9 @@ function labPdf({days,rows,starred,day,fx,range,test}){
   y=130;const picks=rows.filter(isStar),bad=rows.filter(r=>fl(r)).length;
   if(picks.length){doc.setFillColor(...TINT);doc.rect(M,y-11,118,16,'F');star(M+10,y-3,5);put('Starred by me',M+22,y,9.5,INK)}
   if(bad){const x=picks.length?M+134:M;put('Amber',x,y,9.5,AMB,true);put(`flagged as outside normal (${bad})`,x+36,y,9.5,SOFT)}
-  if(picks.length||bad)y+=30;
-  // ---- starred
-  if(picks.length){
-    put('Starred results',M,y+4,17,TOP,true);y+=24;heads('Collected');
-    const by=[...new Set(picks.map(r=>r.t))].sort((a,b)=>un(picks.find(r=>r.t===a).name).localeCompare(un(picks.find(r=>r.t===b).name)));
-    for(const t of by)for(const r of picks.filter(r=>r.t===t)){const p=plan(r,day(r.d),r.hosp);p.hosp=1;flow(p,()=>{put('Starred results, continued',M,y+4,12,TOP,true);y+=22;heads('Collected')})}
-    y+=34;
-  }
+  y+=picks.length||bad?30:10;
   // ---- everything by date
-  if(y+110>B)page();
-  put('All results by date',M,y+4,17,TOP,true);y+=14;
+  y-=22;
   for(const d of days){
     const rs=rows.filter(r=>r.vid===d.vid),ps=d.panels,first=rs[0]&&plan(rs[0],'');
     if(y+66+Math.min(first?first.h:20,200)>B)page();else y+=18;

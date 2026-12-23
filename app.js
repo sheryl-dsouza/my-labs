@@ -401,7 +401,7 @@ let made=null;
 const lazy=u=>new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{e.remove();n(Error('load'))};document.head.append(e)});
 async function exportPdf(){
   toast('Making your PDF…');
-  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=11');
+  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=12');
     made=labPdf({days:V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0])})),rows:R,starred:new Set(fav),day,fx,range,test:set==='test'});
   }catch(e){return toast(e.message==='load'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be made. ('+e.message+')')}
   $('toast').textContent='';show('Lab results',made);$('sh').hidden=false;
