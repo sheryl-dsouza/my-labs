@@ -26,6 +26,7 @@ const setName={mine:'your results',test:"Epic's made-up test patient"},now=()=>s
 const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const isNum=v=>/^-?\d+(\.\d+)?$/.test(v),nn=v=>isNum(String(v).trim())?+v:null;
 // same test only when name and unit agree
+const cutr=t=>t.length>70?t.slice(0,68).trim()+'…':t;
 const long=v=>typeof v==='string'&&v.length>60,cutv=v=>{v=String(v);return v.length>24?v.slice(0,22).trim()+'…':v};
 const tid=x=>long(x.v)&&x.rid?'w'+x.rid.toLowerCase().replace(/[^a-z0-9]/g,''):x.code?'l'+(x.code+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,''):'n'+(x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,'')+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,'');
 const flagOf=(v,lo,hi)=>lo!=null&&v<lo?'↓ Low':hi!=null&&v>hi?'↑ High':'';
@@ -43,9 +44,9 @@ function build(){
     for(const [d,hosp,,,vid] of V){const seen={};
       for(const x of docs.find(o=>o.id===vid).vals){
         const t=tid(x);if(seen[t])continue;seen[t]=1;if(isGone('r',vid+'-'+t)||isGone('t',t))continue;
-        const num=isNum(x.v),v=num?+x.v:x.v,lo=nn(x.lo),hi=nn(x.hi);
+        const num=isNum(x.v),v=num?+x.v:x.v,rt=num&&x.lo===''&&x.hi===''&&x.norm?x.norm.replace(/^\s*(?:(?:normal|reference|ref\.?|standard)\s*)?(?:range|value|interval)?s?\s*:\s*/i,'').trim():'',sp=rt?labReader.span(rt):null,lo=nn(sp?sp.lo:x.lo),hi=nn(sp?sp.hi:x.hi),unit=x.unit||sp?.unit||'';
         (T[t]??=[esc(x.name),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
-        R.push({k:vid+'-'+t,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(x.unit),at:x.at,
+        R.push({k:vid+'-'+t,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(unit),rt,at:x.at,
           crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
       }}
   }
@@ -54,7 +55,7 @@ function build(){
 }
 const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const fx=(r,v=r.v)=>r.num?v.toFixed(T[r.t][4]):v;
-const range=r=>!r.num?(r.lo?'Normal '+esc(r.lo):'No range given'):r.lo!=null&&r.hi!=null?`Normal ${fx(r,r.lo)}–${fx(r,r.hi)}`:r.hi!=null?`Normal up to ${r.hi}`:r.lo!=null?`Normal ${r.lo} or more`:'No range given';
+const range=r=>r.rt?'Normal '+esc(cutr(r.rt)):!r.num?(r.lo?'Normal '+esc(r.lo):'No range given'):r.lo!=null&&r.hi!=null?`Normal ${fx(r,r.lo)}–${fx(r,r.hi)}`:r.hi!=null?`Normal up to ${r.hi}`:r.lo!=null?`Normal ${r.lo} or more`:'No range given';
 let S={f:'all',q:'',a:'',b:'',t:''},fav=[];
 try{fav=(JSON.parse(localStorage.getItem('labs-fav'))||fav).filter(k=>k[0]==='u')}catch(e){}
 const snap=()=>0;
@@ -361,9 +362,9 @@ function convert(id,h,obs,reps,note){
       const d=ymd(when(o)),q=c.valueQuantity,name=txt(c.code)||'Unnamed test';if(!d){skipped++;continue}
       const v=q&&q.value!=null?(q.comparator||'')+q.value:c.valueString??(c.valueCodeableConcept?txt(c.valueCodeableConcept):c.valueInteger??c.valueBoolean??(c.valueRatio?`${c.valueRatio.numerator?.value}:${c.valueRatio.denominator?.value}`:''));
       const note1=(o.note||[]).map(n=>n.text).filter(Boolean).join(' ');if((v===''||v==null)&&!note1&&o.hasMember?.length)continue;
-      const g=c.referenceRange?.find(x=>!x.type||/normal/i.test(txt(x.type)+(x.type.coding?.[0]?.code||'')))||{},lo=g.low?.value??'',hi=g.high?.value??'';
+      const rr=c.referenceRange||[],usable=x=>x.low?.value!=null||x.high?.value!=null||x.text,g=rr.find(x=>usable(x)&&(!x.type||/normal/i.test(txt(x.type)+(x.type.coding?.[0]?.code||''))))||rr.find(x=>usable(x)&&!/therap|treat|critical|absolute/i.test(txt(x.type)+(x.type?.coding?.[0]?.code||'')))||{},nr=note1.match(/(?:reference|normal|ref\.?)\s*(?:range|interval|value)s?\s*:?\s*([^\n;]{1,60})/i)?.[1]?.trim()||'',sv=c.valueString?labReader.single(c.valueString):null,lo=g.low?.value??'',hi=g.high?.value??'';
       const ic=c.interpretation?.flatMap(i=>i.coding||[]).map(x=>x.code)||[],has=(...l)=>ic.some(x=>l.includes(x)),crit=has('HH','LL','AA','HU','LU');
-      const x={name,v:String(v===''||v==null?(note1?'See report note':'No value given'):v).trim(),unit:q?.unit||q?.code||'',lo:String(lo),hi:String(hi),norm:lo===''&&hi===''?g.text||'':'',code:c.code?.coding?.find(k=>/loinc\.org/.test(k.system))?.code||'',crit,ok:has('N'),
+      const x={name,v:String(v===''||v==null?(note1?'See report note':'No value given'):sv&&sv.unit?sv.v:v).trim(),unit:q?.unit||q?.code||(sv?.unit||''),lo:String(lo),hi:String(hi),norm:lo===''&&hi===''?g.text||(labReader.span(nr.replace(/\.$/,''))?nr.replace(/\.$/,''):''):'',code:c.code?.coding?.find(k=>/loinc\.org/.test(k.system))?.code||'',crit,ok:has('N'),
         flag:has('HH','HU')?'↑ Critical high':has('LL','LU')?'↓ Critical low':has('AA')?'Critical':has('H')?'↑ High':has('L')?'↓ Low':has('A')?'Abnormal':'',panel:c.p||panel['Observation/'+o.id]||'Other results',rid:o.id};
       // a repeat of the same test on one day gets its own entry, so no value is dropped
       const L=by[d]??=[];let e=L.find(e=>!e.t.has(tid(x)));if(!e)L.push(e={t:new Set,o:{id:'u'+id+d.replace(/-/g,'')+(L.length?'x'+L.length:''),d,hosp:h.n,src:id,test:!!h.test,vals:[]}});

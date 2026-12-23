@@ -16,6 +16,7 @@ function span(t){
   t=tidy(t).replace(/^[(\[]|[)\]]$/g,'').replace(/OR ?= ?/i,'=').replace(/([<>]) =/,'$1=');
   let m=t.match(new RegExp(`^(${N})\\s*(?:-|–|—|to)\\s*(${N})(?:\\s+(.+))?$`));if(m)return{lo:m[1],hi:m[2],unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''};
   m=t.match(new RegExp(`^(<=?|>=?|≤|≥|under|over|less than|greater than|up to)\\s*(${N})(?:\\s+(.+))?$`,'i'));if(m){const up=/^(<|≤|u|less)/i.test(m[1]);return{lo:up?'':m[2],hi:up?m[2]:'',unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''}}
+  m=t.match(new RegExp(`^(${N})(?:\\s+(\\S+))?\\s+or\\s+(less|below|lower|under|more|greater|above|higher|over)\\.?$`,'i'));if(m){const up=/less|below|lower|under/i.test(m[3]);return{lo:up?'':m[1],hi:up?m[1]:'',unit:m[2]&&UNIT.test(m[2])?m[2]:'',norm:''}}
   return null;
 }
 const single=t=>{const m=tidy(t).match(new RegExp(`^((?:[<>]=?|≤|≥) ?)?(${N})(?:\\s*(\\(?(?:HH|LL|H|L|A)\\)?|high|low|abnormal|critical(?: high| low)?))?(?:\\s+(.+?))?$`,'i'));if(!m)return null;
@@ -152,5 +153,5 @@ async function read(pdf){
   const seen=new Set;vals=vals.filter(v=>{const k=v.name.toLowerCase()+'|'+v.v+'|'+v.unit;return!seen.has(k)&&seen.add(k)});
   return{vals,d:dateOf(L),lab:labOf(text),words:text.trim().length,lines:L};
 }
-return{read};
+return{read,span,single};
 })();
