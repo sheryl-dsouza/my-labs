@@ -42,14 +42,16 @@ const isGone=(w,k)=>gone.some(g=>g.w===w&&g.k===k);
 const setGone=l=>{gone=l;try{localStorage.setItem('hidden',JSON.stringify(l))}catch(e){}build();opened[cur]=undefined;route(true)};
 function build(){
   R=[];
+  const code={};for(const o of docs)for(const x of o.vals)if(x.code){const n=tid({...x,code:''});(code[n]??=new Set).add(tid(x))}
+  const same=x=>{const t=tid(x),c=!x.code&&code[t];return c&&c.size===1?[...c][0]:t};
   if(mine){
     T={};V=[...docs].filter(o=>!isGone('v',o.id)).sort((a,b)=>b.d.localeCompare(a.d)||b.id.localeCompare(a.id)).map(o=>[o.d,esc(o.hosp),o.data?1:0,[...new Set(o.vals.map(x=>esc(x.panel||'Results')))].map(p=>[p]),o.id]);
     for(const [d,hosp,,,vid] of V){const seen={};
       for(const x of docs.find(o=>o.id===vid).vals){
-        const t=tid(x);if(seen[t])continue;seen[t]=1;if(isGone('r',vid+'-'+t)||isGone('t',t))continue;
+        const own=tid(x),t=same(x);if(seen[own])continue;seen[own]=1;if(isGone('r',vid+'-'+own)||isGone('t',t))continue;
         const num=isNum(x.v),v=num?+x.v:x.v,rt=num&&x.lo===''&&x.hi===''&&x.norm?x.norm.replace(/^\s*(?:(?:normal|reference|ref\.?|standard)\s*)?(?:range|value|interval)?s?\s*:\s*/i,'').trim():'',sp=rt?labReader.span(rt):null,lo=nn(sp?sp.lo:x.lo),hi=nn(sp?sp.hi:x.hi),unit=x.unit||sp?.unit||'';
         (T[t]??=[esc(x.name),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
-        R.push({k:vid+'-'+t,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(unit),rt,at:x.at,
+        R.push({k:vid+'-'+own,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(unit),rt,at:x.at,
           crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
       }}
   }
@@ -137,7 +139,7 @@ function report(vid,t){
   head(day(d),`${v[1]}. ${set==='test'?'Test patient, not you':'Full report'}.`,['#reports','Results']);
   $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
    more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
-   v[3].map(([p])=>`<div class="pn"><h3><div class="tg"><span>${p}</span></div></h3>${count(rs.filter(r=>r.panel===p&&r.flag).length)}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
+   v[3].map(([p])=>`<div class="pn"><h3><div class="tg"><span>${p}</span></div></h3>${count(rs.filter(r=>r.panel===p&&r.flag).length)}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:t&&r.k===vid+'-'+t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
@@ -223,7 +225,7 @@ async function show(name,data,at){
   }catch(e){if(me===run)box.innerHTML=`<div class="pg">${why(e)}</div>`}
 }
 function view(vid,t,fi){
-  if(mine){const o=docs.find(x=>x.id===vid);if(fi)return show(o.more[fi].name,o.more[fi].data);return show(o.name,o.data,t&&R.find(r=>r.k===vid+'-'+t)?.at)}
+  if(mine){const o=docs.find(x=>x.id===vid);if(fi)return show(o.more[fi].name,o.more[fi].data);return show(o.name,o.data,t&&R.find(r=>r.vid===vid&&r.t===t)?.at)}
 }
 // ---- reading values out of a PDF; everything is a suggestion until saved
 const inp=(l,n,v='',x='')=>`<label>${l}<input data-n="${n}" value="${esc(v)}" ${x}></label>`;

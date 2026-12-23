@@ -5,7 +5,7 @@ const N='\\d+(?:\\.\\d+)?|\\.\\d+',num=s=>/^(\d+(\.\d+)?|\.\d+)$/.test(s);
 const UNIT=/^(?:x ?)?(?:10[*^]?\d*[A-Za-z]*\d*\/\S+|[A-Za-zµμ%\[\]]+\/[A-Za-z0-9.µμ^*()\/ ]{1,14}|\d+\/[uµμ]L|K\/\S+|%|fL|pg|ng|mm|sec(?:onds)?|ratio|titer|(?:pH )?units?|index|mOsm\/kg|cells\/\S+|IU\/\S+|AU|\/HPF|\/LPF|S\/CO)$/i;
 const WORDS='negative|positive|clear|cloudy|hazy|turbid|colou?rless|(?:pale |light |dark |straw[- ]?)?yellow|amber|straw|trace|small|moderate|large|none seen|none detected|none|not detected|detected|non-?reactive|reactive|normal|abnormal|few|rare|many|occasional|see (?:note|comment)|1\\+|2\\+|3\\+|4\\+';
 const isWord=t=>new RegExp(`^(?:${WORDS})$`,'i').test(t);
-const JUNK=/^(?:page\b|phone|tel\b|fax|date\b|dob\b|age\b|sex\b|gender|collected|received|reported|resulted|printed|account|specimen|patient\b|address|order(?:ed|ing)?\b|mrn\b|result(?:s|ing)?\b|component\b|test\b|tests? ordered|name\b|value\b|units?\b|flag\b|final|status|authori[sz]|provider|physician|laboratory|lab tests?|director|clia|npi|https?:|www\.|copyright|mychart|legend|compare|view (?:trends|full)|back to|about this|details|note\b|comments?\b|performing|suite|normal (?:range|value)|reference|standard range|ref\b|time\b|fasting|client|clinical info|past results?)/i;
+const JUNK=/^(?:page\b|phone|tel\b|fax|date\b|dob\b|age\b|sex\b(?! hormone)|gender|analyte\b|collected|received|reported|resulted|printed|account|specimen|patient\b|address|order(?:ed|ing)?\b|mrn\b|result(?:s|ing)?\b|component\b|test\b|tests? ordered|name\b|value\b|units?\b|flag\b|final|status|authori[sz]|provider|physician|laboratory|lab tests?|director|clia|npi|https?:|www\.|copyright|mychart|legend|compare|view (?:trends|full)|back to|about this|details|note\b|comments?\b|performing|suite|normal (?:range|value)|reference|standard range|ref\b|time\b|fasting|client|clinical info|past results?)/i;
 const FLAG=/^(?:\(?(HH|LL|H|L|A|AA)\)?|(critical(?:ly)? high|critical(?:ly)? low|critical|high|low|abnormal|above range|below range|out of range))$/i;
 const flag=t=>{t=t.replace(/[()]/g,'').toLowerCase();return/^(hh|critical(ly)? high)$/.test(t)?'↑ Critical high':/^(ll|critical(ly)? low)$/.test(t)?'↓ Critical low':/^(aa|critical)$/.test(t)?'Critical':/^(h|high|above range)$/.test(t)?'↑ High':/^(l|low|below range)$/.test(t)?'↓ Low':'Abnormal'};
 const tidy=t=>t.replace(/(\d),(?=\d{3}\b)/g,'$1').replace(/\s+/g,' ').trim();
@@ -13,9 +13,9 @@ const goodName=t=>t&&t.length<70&&/[A-Za-z]{2}/.test(t)&&/^[A-Za-z0-9(%]/.test(t
 const nameOf=t=>t.replace(/\s+0\d$/,'').replace(/[\s:.*]+$/,'').trim();
 // "15 - 150 ng/mL", "<8.0 mg/L", "> OR = 60", "Clear"
 function span(t){
-  t=tidy(t).replace(/^[(\[]|[)\]]$/g,'').replace(/OR ?= ?/i,'=').replace(/([<>]) =/,'$1=');
-  let m=t.match(new RegExp(`^(${N})\\s*(?:-|–|—|to)\\s*(${N})(?:\\s+(.+))?$`));if(m)return{lo:m[1],hi:m[2],unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''};
-  m=t.match(new RegExp(`^(<=?|>=?|≤|≥|under|over|less than|greater than|up to)\\s*(${N})(?:\\s+(.+))?$`,'i'));if(m){const up=/^(<|≤|u|less)/i.test(m[1]);return{lo:up?'':m[2],hi:up?m[2]:'',unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''}}
+  t=tidy(t).replace(/\s*\(calc(?:ulated)?\)\s*$/i,'').replace(/^[(\[]|[)\]]$/g,'').replace(/OR ?= ?/i,'=').replace(/([<>]) =/,'$1=');
+  let m=t.match(new RegExp(`^(${N})\\s*(?:-|–|—|to)\\s*(${N})(?:\\s*([^\\d\\s.].*))?$`));if(m)return{lo:m[1],hi:m[2],unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''};
+  m=t.match(new RegExp(`^(<=?|>=?|≤|≥|under|over|less than|greater than|up to)\\s*(${N})(?:\\s*([^\\d\\s.].*))?$`,'i'));if(m){const up=/^(<|≤|u|less)/i.test(m[1]);return{lo:up?'':m[2],hi:up?m[2]:'',unit:m[3]&&UNIT.test(m[3])?m[3]:'',norm:''}}
   m=t.match(new RegExp(`^(${N})(?:\\s+(\\S+))?\\s+or\\s+(less|below|lower|under|more|greater|above|higher|over)\\.?$`,'i'));if(m){const up=/less|below|lower|under/i.test(m[3]);return{lo:up?'':m[1],hi:up?m[1]:'',unit:m[2]&&UNIT.test(m[2])?m[2]:'',norm:''}}
   return null;
 }
@@ -71,17 +71,22 @@ function columns(L){
 const more=(L,j,stop)=>{let t=tidy(L[j].t).replace(/^(?:your )?value\s*:?\s*/i,'');if(t.length<25)return[t,j];while(j+1<stop&&L[j+1]?.p===L[j].p&&L[j+1].y-L[j].y<L[j].h*1.9&&L[j+1].y>L[j].y&&!FLAG.test(L[j+1].t)&&!NORM.test(L[j+2]?.t||'')&&t.length<1500)t+=' '+tidy(L[++j].t);return[t,j]};
 // ---- tables: one result per row
 function rows(L){
-  const out=[];let head=null;
+  const out=[];let head=null,panel='',table=false;
+  const top=x=>x&&/^(?:analyte|test name|component|test)$/i.test(x.c[0].t)&&(x.c.length>1||/^analyte$/i.test(x.c[0].t));
+  const push=o=>out.push(panel?{...o,panel}:o);
   L.forEach((l,i)=>{
     const c=l.c;
+    if(top(l))table=/^analyte$/i.test(c[0].t);
+    // a heading right above a table names the panel; one tucked close under a row is a sub-group of the same panel
+    else if(c.length===1&&top(L[i+1])&&goodName(nameOf(c[0].t))&&!/hospital|medical (?:center|group)|clinic\b|health system|diagnostics|labcorp|laborator/i.test(c[0].t)){const u=L[i-1],sub=panel&&u&&u.p===l.p&&u.c.length>1&&l.y-u.y<l.h*2.6;if(!sub)panel=nameOf(c[0].t);table=false;return}
     if(c.length>1&&c.some(x=>/range|interval|reference/i.test(x.t))&&c.some(x=>/result|value/i.test(x.t))){head={p:l.p,old:c.filter(x=>/previous|prior|date/i.test(x.t)).map(x=>x.x),keep:c.filter(x=>!/previous|prior|date/i.test(x.t)).map(x=>x.x)};return}
     const stale=x=>head&&head.old.length&&Math.min(...head.old.map(o=>Math.abs(o-x.x)))<Math.min(...head.keep.map(o=>Math.abs(o-x.x)));
-    if(c.length<2){const o=loose(l);if(o)out.push(o);return}
+    if(c.length<2){const o=loose(l);if(o)push(o);return}
     let name=nameOf(tidy(c[0].t)),rest=c.slice(1);const first=single(c[0].t)||span(c[0].t);
     if(first){const u=L[i-1];if(!u||u.c.length>1||u.p!==l.p||l.y-u.y>u.h*2.2||!goodName(nameOf(u.t)))return;name=nameOf(u.t);rest=c}
     const tail=name.match(new RegExp(`^(.*[A-Za-z)].*?) ((?:[<>] ?)?(?:${N}))$`));
     if(!goodName(name))return;
-    let v='',unit='',r=null,f='',text='';const cut=head&&head.old.length?Math.min(...head.old):1e9;const q=rest.filter(x=>!stale(x)||FLAG.test(tidy(x.t))&&x.x<cut-2).flatMap(x=>{const t=tidy(x.t),m=t.match(new RegExp(`^0\\d ((?:[<>] ?)?(?:${N}).*)$`));return[m?m[1]:t]});
+    let v='',unit='',r=null,f='',text='';const cut=head&&head.old.length?Math.min(...head.old):1e9;let given=null;const q=rest.filter(x=>!stale(x)||FLAG.test(tidy(x.t))&&x.x<cut-2).flatMap(x=>{const z=tidy(x.t),nm=z.match(NORM);if(nm){given=span(nm[1])||(UNIT.test(nm[1].trim())?{lo:'',hi:'',unit:nm[1].trim(),norm:''}:0)||{lo:'',hi:'',unit:'',norm:nm[1].replace(/\s*\(calc\)$/i,'')};if(/^\(calc\)$/i.test(nm[1]))given=null;return[]}if(/^(?:reference|normal) range:?$/i.test(z))return[];const t=z.replace(/:$/,''),m=t.match(new RegExp(`^0\\d ((?:[<>] ?)?(?:${N}).*)$`));return[m?m[1]:t]});
     q.forEach((t,j)=>{
       const s=single(t),g=span(t);
       if(/^\d{1,4}[-\/]\d{1,2}[-\/]\d{2,4}/.test(t))return;
@@ -96,10 +101,12 @@ function rows(L){
       if(!v&&!text&&t.length<=40&&(isWord(t)||q.some((z,k)=>k!==j&&z.toLowerCase()===t.toLowerCase())))text=t;
       else if((text||v)&&!r&&isWord(t))r={lo:'',hi:'',unit:'',norm:t};
     });
+    if(given){r=given;unit||=given.unit}
+    if(table&&!v&&!text&&q.length&&q[0].length<=60&&!span(q[0]))text=q[0];
     if(!v&&!text&&tail&&(r||unit)){name=nameOf(tail[1]);v=tail[2].replace(/\s/g,'')}
-    if(!(v&&(r||unit))&&!text)return;
+    if(!(v&&(r||unit||table))&&!text)return;
     if(!goodName(name))return;
-    out.push({name,v:v||text,unit,lo:r?.lo||'',hi:r?.hi||'',norm:r?.norm||'',flag:f,at:{p:l.p,y:l.y/l.H}});
+    push({name,v:v||text,unit,lo:r?.lo||'',hi:r?.hi||'',norm:r?.norm||'',flag:f,at:{p:l.p,y:l.y/l.H}});
   });
   return out;
 }
@@ -128,7 +135,7 @@ function dateOf(L){
   return best;
 }
 const LABS=[[/houston methodist/i,'Houston Methodist'],[/hospital for special surgery|myhss|hss\.edu/i,'Hospital for Special Surgery'],[/nyu langone|nyulangone/i,'NYU Langone'],[/quest diagnostics/i,'Quest Diagnostics'],[/labcorp|laboratory corporation of america/i,'Labcorp']];
-const labOf=t=>LABS.find(([r])=>r.test(t))?.[1]||(t.match(/(?:resulting (?:lab|agency)|performing (?:lab|laboratory)|performed (?:at|by))\s*[:\-–]?\s*([A-Z][^\n,;]{3,48})/i)?.[1]||'').trim();
+const labOf=t=>/myquest/i.test(t)||/^analyte\b/im.test(t)&&/requisition/i.test(t)?'Quest Diagnostics':LABS.find(([r])=>r.test(t))?.[1]||(t.match(/(?:resulting (?:lab|agency)|performing (?:lab|laboratory)|performed (?:at|by))\s*[:\-–]?\s*([A-Z][^\n,;]{3,48})/i)?.[1]||'').trim();
 async function read(pdf){
   const L=[];
   for(let p=1;p<=Math.min(pdf.numPages,30);p++){
@@ -138,14 +145,14 @@ async function read(pdf){
     for(const l of ls.sort((a,b)=>a.y-b.y)){
       l.i.sort((a,b)=>a.x-b.x);const c=[];
       for(const it of l.i){const e=c.at(-1),g=e?it.x-e.r:0;if(e&&g<it.h*.75){e.t+=(g>it.h*.12&&!/\s$/.test(e.t)?' ':'')+it.s;e.r=Math.max(e.r,it.x+it.w)}else c.push({x:it.x,r:it.x+it.w,t:it.s})}
-      const cs=c.map(z=>({x:z.x,t:z.t.replace(/\b(?:view trends?|compare result trends|graph|trend)\b/gi,'').replace(/[\u2022\uf000-\uf8ff]/g,' ').replace(/\s+/g,' ').trim()})).filter(z=>z.t);
+      const cs=c.map(z=>({x:z.x,t:z.t.replace(/\b(?:view trends?|compare result trends|graph|trend)\b/gi,'').replace(/[\u2022\u25b2-\u25b5\u26a0\ufe0f\uf000-\uf8ff]/g,' ').replace(/\s+/g,' ').trim()})).filter(z=>z.t);
       if(cs.length)L.push({p,y:l.y,h:l.h,H:V.height,x:cs[0].x,c:cs,t:cs.map(z=>z.t).join(' ')});
     }
   }
   // page headers and footers would split a result that runs over two pages
   const edge=l=>l.y/l.H<.08||l.y/l.H>.92,sig=l=>l.t.replace(/\d+/g,'#'),n={};for(const l of L)if(edge(l))(n[sig(l)]??=new Set).add(l.p);
   const text=L.map(l=>l.t).join('\n');
-  for(let i=L.length-1;i>=0;i--)if(edge(L[i])&&(n[sig(L[i])].size>1||/https?:\/\/|^page \d|^\d+ ?\/ ?\d+$|^\d{1,2}\/\d{1,2}\/\d\d, \d/i.test(L[i].t)))L.splice(i,1);
+  for(let i=L.length-1;i>=0;i--)if(edge(L[i])&&!/^analyte\b|(?:reference|normal) range:/i.test(L[i].t)&&(n[sig(L[i])].size>1||/https?:\/\/|^page \d|^\d+ ?\/ ?\d+$|^\d{1,2}\/\d{1,2}\/\d\d, \d/i.test(L[i].t)))L.splice(i,1);
   const C=columns(L);let vals=blocks(C);
   // the page title names the panel
   const big=L.filter(l=>l.p===1).slice(0,14),mh=Math.max(...big.map(l=>l.h)),tl=big.filter(l=>l.h>mh*.95&&goodName(nameOf(l.t))&&!C.some(c=>c.used&&c.p===1&&c.y===l.y)).slice(0,2),title=mh>1.25*(L.map(l=>l.h).sort((a,b)=>a-b)[L.length>>1]||mh)?tl.map(l=>nameOf(l.t)).join(' '):'';
