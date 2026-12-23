@@ -40,6 +40,10 @@ for(const k in SAME)for(const n of SAME[k].split('|'))SYN[n]=k;
 const unitKey=u=>u.toLowerCase().replace(/\s/g,'').replace(/^(mcg|µg|μg)/,'ug').replace(/^(thousand|thou|x?10e3|x?10\*3|x?10\^3)\/[uµμ]l$/,'k/ul').replace(/^(million|mill|x?10e6|x?10\*6|x?10\^6)\/[uµμ]l$/,'m/ul').replace(/^ml\/min\/1\.73.*$/,'ml/min');
 const canon=x=>{const n=x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,' ').replace(/[^a-z0-9%]+/g,' ').trim();return'c'+((SYN[n]||n)+'_'+unitKey(x.unit)).replace(/%/g,'pct').replace(/[^a-z0-9_]+/g,'')};
 const hist=t=>R.filter(r=>r.t===t);
+// results are only compared with others that have the same normal range
+const rkey=r=>{if(r.num&&(r.lo!=null||r.hi!=null))return(r.lo??'')+'|'+(r.hi??'');
+  const t=raw(String(r.rt||(r.num?'':r.lo)||'')).toLowerCase().replace(/\s+/g,' ').trim(),q=t.length<30&&/\d/.test(t)?labReader.span(t):null,a=q&&nn(q.lo),b=q&&nn(q.hi);return q&&(a!=null||b!=null)?(a??'')+'|'+(b??''):t};
+const peers=r=>{const k=rkey(r);return hist(r.t).filter(q=>rkey(q)===k)};
 // removed items are hidden, not destroyed, so a hospital refresh does not bring them back and they can be restored
 const opened={};
 const raw=x=>x.replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(n));
@@ -78,7 +82,7 @@ function build(){
       }for(const [c,q] of mineK)had[c]??=q}}
   }
   V=V.filter(v=>R.some(r=>r.vid===v[4])||!grp[v[4]].some(o=>o.vals.length));
-  for(const r of R)r.prev=hist(r.t).find(x=>x.d<r.d);
+  for(const r of R)r.prev=peers(r).find(x=>x.d<r.d);
 }
 const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const fx=(r,v=r.v)=>r.num?v.toFixed(T[r.t][4]):v;
@@ -128,15 +132,17 @@ function results(){
 function shut(){const x=$('hx');if(x){x.parentNode.querySelector('.o').setAttribute('aria-expanded','false');x.remove()}}
 function open(k){
   const el=$('x-'+k),r=R.find(q=>q.k===k);shut();if(!el||!r)return;
-  const h=hist(r.t),cm=cur.match(/^r-(u\w+)/),here=!!cm&&gid[cm[1]]===r.vid;opened[cur]=k;
+  const h=peers(r),ot=hist(r.t).filter(q=>!h.includes(q)),cm=cur.match(/^r-(u\w+)/),here=!!cm&&gid[cm[1]]===r.vid;opened[cur]=k;
   if(S.k!==k)S={...S,k,t:r.t,a:(r.prev||r).k,b:(r.prev?r:h[0]).k};
   const op=s=>h.map(q=>`<option value="${q.k}" ${q.k===s?'selected':''}>${day(q.d)}</option>`).join('');
   const x=document.createElement('div');x.className='x';x.id='hx';
+  const hl=(q,s)=>`<a class="hl${q===r?' me':''}" href="#r-${q.k}"><span>${day(q.d)}<small>${q.hosp}</small>${s?`<small>${range(q)}</small>`:''}</span><span>${flagTxt(q)}${esc(fx(q))} <small>${q.unit}</small></span></a>`;
   const flagTxt=q=>q.flag?`<span class="b${q.crit?' cr':''}">${q.flag}</span>`:'';
-  x.innerHTML=(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s">No other results for this test yet.</p>':
+  x.innerHTML=(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?`<p class="s">${ot.length?'No other results with the same normal range.':'No other results for this test yet.'}</p>`:
    (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green shows the normal range</p>`:'')+
-   `<div class="hs">`+h.map(q=>`<a class="hl${q===r?' me':''}" href="#r-${q.k}"><span>${day(q.d)}<small>${q.hosp}</small></span><span>${flagTxt(q)}${esc(fx(q))} <small>${q.unit}</small></span></a>`).join('')+`</div>`+
+   `<div class="hs">`+h.map(q=>hl(q)).join('')+`</div>`+
    `<details class="cmp"><summary>Compare two dates</summary><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></details>`)+
+   (ot.length&&!long(r.v)?`<details class="cmp"><summary>${ot.length} with a different normal range</summary><div class="hs">${ot.map(q=>hl(q,1)).join('')}</div></details>`:'')+
    `<div class="ln">${here?'':`<a href="#r-${k}">Full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button data-pdf="${r.vid}" data-pk="${r.k}">${r.at?'Show in PDF':'View PDF'}</button>`:''}<button data-rv="${k}">Remove</button></div><div id="rv"></div>`;
   el.append(x);el.querySelector('.o').setAttribute('aria-expanded','true');compare();chart();
 }
@@ -149,11 +155,11 @@ function compare(){
   const gap=[y&&`${y} year${y>1?'s':''}`,mo&&`${mo} month${mo>1?'s':''}`].filter(Boolean).join(', ')||'less than a month';
   if(a===b)$('df').textContent='Pick two different dates to compare.';
   else if(!a.num||!b.num)$('df').textContent=(a.v===b.v?'Same result, ':'Changed, ')+gap+' apart';
-  else{const x=b.v-a.v;$('df').textContent=(x?`${x>0?'Up':'Down'} ${fx(a,Math.abs(x))} ${a.unit}`:'No change')+`, ${gap} apart`}
+  else{const x=b.v-a.v;$('df').textContent=(x?`${x>0?'Up':'Down'} ${fx(a,Math.abs(x))}${a.unit?' '+a.unit:''}`:'No change')+`, ${gap} apart`}
 }
 function chart(){
-  const el=$('ch');if(!el||!hist(S.t).some(r=>r.num))return;
-  const h=hist(S.t).filter(r=>r.num).reverse(),W=el.clientWidth,H=190,l=h.at(-1),vs=h.map(r=>r.v),lab=r=>h.length<7||r===l||r===h[0]||r.v===Math.min(...vs)||r.v===Math.max(...vs)||r.k===S.k;
+  const el=$('ch');const me=R.find(r=>r.k===S.k);if(!el||!me)return;
+  const h=peers(me).filter(r=>r.num).reverse(),W=el.clientWidth,H=190,l=h.at(-1),vs=h.map(r=>r.v),lab=r=>h.length<7||r===l||r===h[0]||r.v===Math.min(...vs)||r.v===Math.max(...vs)||r.k===S.k;
   let lo=Math.min(...vs),hi=Math.max(...vs);
   // show the nearest edge of the normal range without flattening the line
   const sp=(hi-lo||Math.abs(hi)*.2||1)*2.5,L0=lo,H0=hi;for(const e of [l.lo,l.hi])if(e!=null&&e>=L0-sp&&e<=H0+sp){lo=Math.min(lo,e);hi=Math.max(hi,e)}
