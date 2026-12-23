@@ -137,7 +137,7 @@ function report(vid,t){
   head(day(d),`${v[1]}. ${mine?set==='test'?'Test patient, not you':'Full report':'Sample data'}.`,['#reports','Results']);
   $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
    more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
-   v[3].map(([p])=>`<div class="g">${p}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
+   v[3].map(([p])=>`<div class="g">${p}</div>`+rs.filter(r=>r.panel===p).map(r=>row(r,{hit:r.t===t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
@@ -183,12 +183,13 @@ document.addEventListener('click',e=>{
   if(d.z){zoom=Math.max(1,Math.min(4,zoom+.5*d.z));fit()}
   if('ax' in d){draft=null;$('add').close()}
   if('dv' in d)show(draft.name,draft.data);
+  if(d.re){const o=docs.find(z=>z.id===d.re);take({size:0,name:o.name},o)}
   if('rm' in d)b.closest('.val').remove();
   if('av' in d){$('vals').insertAdjacentHTML('beforeend',valRow({}));$('vals').lastElementChild.querySelector('input').focus()}
   if('sv' in d)save();
   if(d.del){if(b.dataset.sure)remove(d.del);else{b.dataset.sure=1;b.textContent='Tap again to delete the report and its PDF'}}
 });
-document.addEventListener('input',e=>{const i=e.target.id;if(i==='hs'&&dir)look();if(i==='q'){S.q=e.target.value;list()}if(i==='ca'||i==='cb'){S[i[1]]=e.target.value;compare()}snap()});
+document.addEventListener('input',e=>{const i=e.target.id;if(i==='hs'&&dir)look();const vr=e.target.closest('.val');if(vr){const raw=JSON.parse(vr.dataset.raw),g=n=>vr.querySelector(`[data-n=${n}]`).value.trim(),lo=g('lo'),v=g('v'),ln=!isNum(lo);vr.querySelector('summary').innerHTML=sumv({name:g('name'),v,unit:g('unit'),lo:ln?'':lo,hi:g('hi'),norm:ln?lo:'',flag:v===raw.v&&lo===(raw.norm||raw.lo)&&g('hi')===raw.hi?raw.flag:''})+'<em>Edit</em>'}if(i==='q'){S.q=e.target.value;list()}if(i==='ca'||i==='cb'){S[i[1]]=e.target.value;compare()}snap()});
 $('pf').addEventListener('change',e=>{const f=e.target.files[0];if(f)take(f)});
 // ---- files stay in this browser
 let zoom=1,draft=null,db=null,run=0;
@@ -217,41 +218,17 @@ function view(vid,t,fi){
   $('pages').querySelector('.hit')?.scrollIntoView({block:'center'});
 }
 // ---- reading values out of a PDF; everything is a suggestion until saved
-const N='\\d+(?:\\.\\d+)?';
-function parse(line,at){
-  const s=line.replace(/\b\d{1,4}[-\/]\d{1,2}[-\/]\d{2,4}\b/g,' ').replace(/(\d),(?=\d{3}\b)/g,'$1').replace(/\s+/g,' ').trim();
-  if(/^(date|page|phone|fax|dob|age|sex|collected|received|reported|printed|account|specimen|patient|address|order|mrn|normal|reference)\b/i.test(s))return;
-  let m=s.match(/^(.{2,50}?) (negative|positive|clear|cloudy|hazy|turbid|yellow|amber|straw|trace|none seen|not detected|detected|non-?reactive|reactive)\b ?(.*)$/i);
-  if(m&&/^[A-Za-z][\w ,()\/.-]*$/.test(m[1])&&m[3].length<40){const n=m[3].replace(/\b(abnormal|A)\b/gi,'').trim().match(/^(negative|clear|yellow|none seen|not detected|non-?reactive)/i);return{name:m[1],v:m[2],unit:'',lo:'',hi:'',norm:n?n[0]:'',flag:/\b(abnormal|A)\b/.test(m[3])?'Abnormal':'',at}}
-  m=s.match(new RegExp(`^([A-Za-z][A-Za-z0-9 ,()\\/.%+-]{1,50}?) ([<>]? ?${N})(?= |$)(.*)$`));if(!m)return;
-  let rest=m[3],lo='',hi='',q=rest.match(new RegExp(`(${N}) ?(?:-|–|to) ?(${N})`));
-  if(q){lo=q[1];hi=q[2]}else if(q=rest.match(new RegExp(`(<=?|>=?|≤|≥|under|over) ?(${N})`)))/[<≤u]/.test(q[1])?hi=q[2]:lo=q[2];
-  if(q)rest=rest.replace(q[0],' ');
-  const u=rest.match(/(?:^| )((?:x ?)?10[*^]?\S*\/\S+|[A-Za-zµμ]+\/[A-Za-z0-9.µμ^*]+|%|fL|pg)(?= |$)/),f=rest.match(/(?:^| )(HH?|LL?|High|Low)(?= |$)/i);
-  if(!q&&!u)return;
-  return{name:m[1].replace(/[ ,:.]+$/,''),v:m[2].replace(' ',''),unit:u?u[1]:'',lo,hi,norm:'',flag:f?(/^h/i.test(f[1])?'↑ High':'↓ Low'):'',at};
-}
-async function extract(pdf){
-  const vals=[];let text='';
-  for(let p=1;p<=Math.min(pdf.numPages,20);p++){
-    const pg=await pdf.getPage(p),H=pg.getViewport({scale:1}),ls=[];
-    for(const it of (await pg.getTextContent()).items){if(!it.str.trim())continue;const [x,y]=H.convertToViewportPoint(it.transform[4],it.transform[5]);let l=ls.find(l=>Math.abs(l.y-y)<3);if(!l)ls.push(l={y,i:[]});l.i.push([x,it.str])}
-    for(const l of ls.sort((a,b)=>a.y-b.y)){const t=l.i.sort((a,b)=>a[0]-b[0]).map(i=>i[1]).join(' ');text+=t+'\n';const v=parse(t,{p,y:l.y/H.height});if(v)vals.push(v)}
-  }
-  const D='(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{4}|\\d{2})\\b',m=text.match(new RegExp('collect[^\\d\\n]*'+D,'i'))||text.match(new RegExp(D));
-  let d='';if(m&&+m[1]<13&&+m[2]<32)d=`${m[3].length<4?'20'+m[3]:m[3]}-${m[1].padStart(2,0)}-${m[2].padStart(2,0)}`;
-  return{vals,d,words:text.trim().length};
-}
 const inp=(l,n,v='',x='')=>`<label>${l}<input data-n="${n}" value="${esc(v)}" ${x}></label>`;
-const valRow=x=>`<div class="val" data-raw="${esc(JSON.stringify(x))}"><div class="vh" style="display:flex">${inp('Test','name',x.name)}<button data-rm aria-label="Remove ${esc(x.name||'value')}">Remove</button></div><div>${inp('Value','v',x.v)}${inp('Unit','unit',x.unit)}${inp(x.norm?'Normal':'Low','lo',x.norm||x.lo)}${inp('High','hi',x.hi,'inputmode="decimal"')}</div></div>`;
-async function take(f){
+const sumv=x=>{const rg=x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':'');return`<b>${esc(x.name||'New value')}</b><span>${esc(x.v||'')} ${esc(x.unit||'')}${x.flag?` <span class="b">${esc(x.flag)}</span>`:''}</span><small>${rg?'Normal '+esc(rg):'No normal range'}</small>`};
+const valRow=x=>`<div class="val" data-raw="${esc(JSON.stringify(x))}"><details ${x.name?'':'open'}><summary>${sumv(x)}<em>Edit</em></summary>${inp('Test','name',x.name)}<div>${inp('Value','v',x.v)}${inp('Unit','unit',x.unit)}${inp(x.norm?'Normal':'Low','lo',x.norm||x.lo)}${inp('High','hi',x.hi,'inputmode="decimal"')}</div></details><button data-rm aria-label="Remove ${esc(x.name||'value')}">×</button></div>`;
+async function take(f,old){
   if(f.size>5e7)return toast('That file is over 50 MB. Try a smaller one.');
-  toast('Reading PDF…');const data=await f.arrayBuffer();let x;
-  try{x=await extract(await openPdf(data))}catch(e){return toast(why(e))}
-  $('toast').textContent='';$('an').textContent='Add a PDF';draft={name:f.name,data};
+  toast('Reading PDF…');const data=old?old.data:await f.arrayBuffer();let x;
+  try{x=await labReader.read(await openPdf(data))}catch(e){return toast(why(e))}
+  $('toast').textContent='';$('an').textContent='Add a PDF';draft={name:f.name,data,...(old?{id:old.id}:{})};
   $('form').innerHTML=`<div class="w"><p class="note"><b>${esc(f.name)}</b><br>This file stays in this browser on this device. It is not uploaded anywhere.</p><button class="btn" data-dv>View PDF</button>
-   <div class="two" style="margin-top:14px"><label for="fd">Date collected<input type="date" id="fd" value="${x.d}"></label><label for="fh">Hospital or lab<input id="fh" autocomplete="off"></label></div>
-   <h2 style="font-size:22px;margin-top:26px">${x.vals.length?`${x.vals.length} value${x.vals.length>1?'s':''} found`:'No values found'}</h2><p class="s" style="margin-bottom:12px">${x.vals.length?'Check each one against the PDF and fix anything misread. Nothing is saved yet.':x.words<40?'This looks like a scan, so its text cannot be read here. You can type values in, or save just the PDF.':'You can type values in, or save just the PDF.'}</p>
+   <div class="two" style="margin-top:14px"><label for="fd">Date collected<input type="date" id="fd" value="${old?.d||x.d}"></label><label for="fh">Hospital or lab<input id="fh" autocomplete="off" value="${esc(old?.hosp||x.lab)}"></label></div>
+   <h2 style="font-size:22px;margin-top:26px">${x.vals.length?`${x.vals.length} value${x.vals.length>1?'s':''} found`:'No values found'}</h2><p class="s" style="margin-bottom:12px">${x.vals.length?'Check these against the PDF. Tap one to fix it, or × to leave it out. Nothing is saved yet.':x.words<40?'This looks like a scan, so its text cannot be read here. You can type values in, or save just the PDF.':'You can type values in, or save just the PDF.'}</p>
    <div id="vals">${x.vals.map(valRow).join('')}</div><button class="btn" data-av>Add a value</button><p class="err" id="fe" aria-live="polite"></p><button class="btn p" data-sv>Save to Results</button></div>`;
   $('add').showModal();$('form').scrollTop=0;
 }
@@ -265,7 +242,7 @@ async function save(){
     x.flag=['v','lo','hi'].every(n=>x[n]===(n==='lo'?raw.norm||raw.lo:raw[n]))?raw.flag:'';vals.push(x)}
   const o={id:'u'+Date.now().toString(36),d,hosp,vals,...draft};
   let kept=true;try{db??=await idb();await tx('readwrite',s=>s.put(o))}catch(e){kept=false}
-  all.push(o);draft=null;S.f='all';S.q='';use('mine');$('add').close();
+  all=all.filter(z=>z.id!==o.id);all.push(o);draft=null;S.f='all';S.q='';use('mine');$('add').close();
   if(location.hash==='#reports'||!location.hash)route();else location.hash='reports';
   toast(kept?'Saved. Showing your PDFs, samples hidden.':'Added, but this browser will not keep it after you close the page.');
 }
