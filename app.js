@@ -167,7 +167,7 @@ document.addEventListener('click',e=>{
   if('up' in d){$('pf').value='';$('pf').click()}
   if(d.mode){use(d.mode);delete opened[cur];route()}
   if(d.pdf)view(d.pdf,d.pt,d.fi);
-  if(d.go)connect(d.go).catch(e=>toast(e.message));
+  if(d.go){if(keys[d.go])refresh(d.go);else connect(d.go).catch(e=>toast(e.message))}
   if('all' in d){if(b.dataset.sure)wipe();else{b.dataset.sure=1;b.textContent='Tap again to delete everything here'}}
   if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent='Tap again to remove its results'}}
   if('csv' in d)csv();
@@ -185,8 +185,8 @@ document.addEventListener('input',e=>{const i=e.target.id;if(i==='q'){S.q=e.targ
 $('pf').addEventListener('change',e=>{const f=e.target.files[0];if(f)take(f)});
 // ---- files stay in this browser
 let zoom=1,draft=null,db=null,run=0;
-const idb=()=>new Promise((y,n)=>{const q=indexedDB.open('my-labs',1);q.onupgradeneeded=()=>q.result.createObjectStore('docs',{keyPath:'id'});q.onsuccess=()=>y(q.result);q.onerror=()=>n(q.error)});
-const tx=(m,f)=>new Promise((y,n)=>{const t=db.transaction('docs',m),q=f(t.objectStore('docs'));t.oncomplete=()=>y(q.result);t.onerror=t.onabort=()=>n(t.error)});
+const idb=()=>new Promise((y,n)=>{const q=indexedDB.open('my-labs',2);q.onupgradeneeded=()=>{for(const n of ['docs','keys'])if(!q.result.objectStoreNames.contains(n))q.result.createObjectStore(n,{keyPath:'id'})};q.onsuccess=()=>y(q.result);q.onerror=()=>n(q.error)});
+const tx=(m,f,st='docs')=>new Promise((y,n)=>{const t=db.transaction(st,m),q=f(t.objectStore(st));t.oncomplete=()=>y(q.result);t.onerror=t.onabort=()=>n(t.error)});
 const pdfjs=async()=>{if(!window.pdfjsLib)throw Error('load');pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';return pdfjsLib};
 const openPdf=async data=>(await pdfjs()).getDocument({data:data.slice(0),isEvalSupported:false}).promise;
 const why=e=>e?.name==='PasswordException'?'This PDF has a password. Save a copy without one, then add that.':e?.message==='load'?'The PDF reader did not load. Check your connection and try again.':'This file could not be opened as a PDF.';
@@ -284,7 +284,7 @@ async function connect(id){
   busy=id;route();const e=await ends(h),v=rnd(),state=rnd();
   sessionStorage.setItem('auth',JSON.stringify({id,v,state,t:e.t}));
   const c=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
-  location.assign(e.a+'?'+new URLSearchParams({response_type:'code',client_id:cid,redirect_uri:home,scope:'launch/patient patient/Patient.read patient/Observation.read patient/DiagnosticReport.read patient/DocumentReference.read patient/Binary.read',state,aud:h.u,code_challenge:c,code_challenge_method:'S256'}));
+  location.assign(e.a+'?'+new URLSearchParams({response_type:'code',client_id:cid,redirect_uri:home,scope:'launch/patient patient/Patient.read patient/Observation.read patient/DiagnosticReport.read patient/DocumentReference.read patient/Binary.read offline_access',state,aud:h.u,code_challenge:c,code_challenge_method:'S256'}));
 }
 async function back(){
   const q=new URLSearchParams(location.search);if(!q.has('state')&&!q.has('error')&&!q.has('code'))return;
@@ -298,10 +298,41 @@ async function back(){
     if(!r.ok)throw Error(`The hospital refused the last sign-in step (token, ${r.status}).`);
     const k=await r.json();if(!k.patient)throw Error('The hospital did not say which patient record to open.');
     await sync(a.id,k.access_token,k.patient);
+    if(!pend){
+      if(/DynamicClient\.register|offline_access/i.test(k.scope||''))msg+=await stay(a.id,k.access_token,k.patient,a.t)?' You will stay connected on this device.':' It could not stay connected, so the next refresh will ask you to sign in.';
+      else if(!h.test)msg+=' To stay connected, choose an access period longer than 1 hour when you sign in.';
+    }
   }catch(e){msg=e.message}
   busy='';
 }
-async function sync(id,token,pid){
+// ---- staying connected: this browser makes a private key that cannot be exported, and the hospital accepts only that key
+let keys={};
+async function stay(id,token,pid,t){
+  const h=H[id];
+  try{
+    const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['sign','verify']),j=await crypto.subtle.exportKey('jwk',kp.publicKey),kid=rnd();
+    const r=await fetch(oauth(h.u)+'register',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({software_id:h.test?TEST_ID:LIVE_ID,jwks:{keys:[{kty:j.kty,e:j.e,n:j.n,kid}]}})});
+    if(!r.ok)return false;
+    const c=await r.json();if(!c.client_id)return false;
+    const k={id,cid:c.client_id,kid,key:kp.privateKey,t,pid};db??=await idb();await tx('readwrite',s=>s.put(k),'keys');keys[id]=k;return true;
+  }catch(e){return false}
+}
+const forget=async id=>{delete keys[id];db??=await idb();await tx('readwrite',s=>s.delete(id),'keys')};
+async function pass2(k){ // trades a signed note from this browser for a short-lived access token
+  const enc=o=>b64(new TextEncoder().encode(JSON.stringify(o))),n=Math.floor(Date.now()/1000);
+  const m=enc({alg:'RS256',typ:'JWT',kid:k.kid})+'.'+enc({iss:k.cid,sub:k.cid,aud:k.t,jti:rnd(),iat:n,nbf:n,exp:n+240});
+  const sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',k.key,new TextEncoder().encode(m)));
+  let r;try{r=await fetch(k.t,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:m+'.'+sig,client_id:k.cid})})}catch(e){throw Error('Could not reach the hospital. Your saved results are still here.')}
+  if(r.status===400||r.status===401){await forget(k.id);throw Error(`Your access to ${H[k.id].n} has ended. Tap Sign in to refresh. Your saved results are still here.`)}
+  if(!r.ok)throw Error(`The hospital could not refresh right now (${r.status}). Try again later.`);
+  return r.json();
+}
+async function refresh(id,quiet){
+  const k=keys[id];if(!k||busy)return;busy=id;if(!quiet)route();
+  try{const t=await pass2(k);await sync(id,t.access_token,t.patient||k.pid,quiet)}catch(e){msg=e.message}
+  busy='';if(!quiet||cur==='hospitals')route(true);
+}
+async function sync(id,token,pid,quiet){
   const h=H[id],note=[],said=new Set,O=new URL(h.u).origin,hd={Authorization:'Bearer '+token,Accept:'application/fhir+json'};
   const get=async(u,x)=>{const url=new URL(u,h.u+'/');if(url.origin!==O)throw Error('The hospital pointed to an unexpected address.');let r;try{r=await fetch(url,{headers:{...hd,...x}})}catch(e){throw Error('The hospital did not let this browser read results (step: records).')}if(!r.ok)throw Error(`The hospital could not send this part (${r.status}).`);return r};
   const list=async(type,q)=>{const out=[];let u=`${h.u}/${type}?${new URLSearchParams({patient:pid,...q})}`,n=0;while(u){if(++n>300)throw Error('Too many pages of results.');const b=await (await get(u)).json();for(const e of b.entry||[])if(e.resource?.resourceType===type)out.push(e.resource);else if(e.resource?.resourceType==='OperationOutcome')for(const i of e.resource.issue||[]){const t=i.details?.text||i.diagnostics;if(t)said.add(t.slice(0,160))}u=b.link?.find(l=>l.relation==='next')?.url}return out};
@@ -325,7 +356,7 @@ async function sync(id,token,pid){
   const p={h:id,list:out,note};
   if(!h.test&&old&&(old.f!==who.f||old.b!==who.b)){pend=p;return}
   try{localStorage.setItem(key,JSON.stringify(old&&!h.test?old:who))}catch(e){}
-  await keep(id,out,note);
+  await keep(id,out,note,quiet);
 }
 const ymd=s=>{if(!s)return'';if(s.length<=10)return s.length===10?s:'';const d=new Date(s);return isNaN(d)?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String(d.getDate()).padStart(2,0)}`};
 const ref=r=>(r?.reference||'').split('/').slice(-2).join('/');
@@ -377,21 +408,21 @@ async function attach(id,h,out,reps,files,get,note){
   if(bad)note.push(`${bad} attached PDF${bad>1?'s':''}`);
 }
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
-async function keep(id,list,note){
+async function keep(id,list,note,quiet){
   let ok=true;try{db??=await idb();await tx('readwrite',s=>{for(const o of all)if(o.src===id)s.delete(o.id);let q;for(const o of list)q=s.put(o);return q||s.count()})}catch(e){ok=false}
-  all=[...all.filter(o=>o.src!==id),...list];use(H[id].test?'test':list.length||all.some(o=>!o.test)?'mine':'sample');
+  all=[...all.filter(o=>o.src!==id),...list];use(quiet?now():H[id].test?'test':list.length||all.some(o=>!o.test)?'mine':'sample');
   try{localStorage.setItem('seen-'+id,new Date().toISOString())}catch(e){}
   const n=list.reduce((a,o)=>a+o.vals.length,0);
-  msg=(n||list.length?`${H[id].n}: ${n} results from ${list.length} report${list.length===1?'':'s'}.`:`${H[id].n} sent no lab results.`)+(note.length?` Could not get: ${note.join(', ')}.`:'')+(note.left?` Left out ${note.left} scan or heart study result${note.left>1?'s':''}, since this site is for labs.`:'')+(ok?'':' This browser will not keep them after you close the page.');busy='';route();
+  msg=(n||list.length?`${H[id].n}: ${n} results from ${list.length} report${list.length===1?'':'s'}.`:`${H[id].n} sent no lab results.`)+(note.length?` Could not get: ${note.join(', ')}.`:'')+(note.left?` Left out ${note.left} scan or heart study result${note.left>1?'s':''}, since this site is for labs.`:'')+(ok?'':' This browser will not keep them after you close the page.');busy='';route(!!quiet);
 }
 async function disconnect(id){
-  try{db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
+  try{await forget(id);db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
   const gone=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
   try{localStorage.removeItem('seen-'+id);if(!all.some(o=>o.src&&!!o.test===!!H[id].test))localStorage.removeItem('who-'+(H[id].test?'test':'mine'))}catch(e){}
   setFav(fav.filter(k=>!gone.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;route();
 }
 async function wipe(){
-  try{db??=await idb();await tx('readwrite',s=>s.clear())}catch(e){return toast('Could not delete everything. Try again.')}
+  try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
   try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav)/.test(k))localStorage.removeItem(k)}catch(e){}
   fav=[];all=[];use('sample');msg='Everything on this device was deleted.';route();
 }
@@ -407,10 +438,12 @@ function hospitals(){
   $('main').innerHTML=(msg?`<p class="note" aria-live="polite">${esc(msg)}</p>`:'')+
    (pend?`<div class="note"><b>This record has a different last name or birth date.</b><p>Only add it if it is yours.</p><div class="ac" style="margin-top:10px"><button class="btn p" data-who="no">Do not add</button><button class="btn" data-who="yes">It is mine, add it</button></div></div>`:'')+
    Object.entries(H).map(([id,h])=>{const n=all.filter(o=>o.src===id).reduce((a,o)=>a+o.vals.length,0),on=at(id),ready=h.test?TEST_ID:LIVE_ID;
-    return `<section class="hc"><h2>${h.n}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${on?'Refresh':'Connect'}</button>`:''}${on&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
+    return `<section class="hc"><h2>${h.n}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}.${keys[id]?' Staying connected.':''}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${keys[id]?'Refresh':on?'Sign in to refresh':'Connect'}</button>`:''}${(on||keys[id])&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
    `<section class="hc"><h2>On this device</h2><p class="s">Results are saved in this browser only. Keep your device locked.</p><div class="ac">${docs.length&&mine?'<button class="btn" data-csv>Export spreadsheet</button>':''}${all.length?'<button class="btn" data-all>Delete everything</button>':''}<a class="btn" style="display:inline-flex;align-items:center" href="terms.html">Terms and privacy</a></div></section>`;
 }
 (async()=>{
   try{db=await idb();all=await tx('readonly',s=>s.getAll())}catch(e){}
+  try{for(const k of await tx('readonly',s=>s.getAll(),'keys'))keys[k.id]=k}catch(e){}
   use(sets()[0]);await back();route();
+  for(const id of Object.keys(keys)){let t=0;try{t=+new Date(localStorage.getItem('seen-'+id))}catch(e){}if(Date.now()-t>6*36e5)await refresh(id,true)}
 })();
