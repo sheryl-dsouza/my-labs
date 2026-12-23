@@ -472,7 +472,7 @@ async function exportPdf(only){
   const isF=(vid,p)=>fav.includes(vid+'|'+raw(p));
   if(only&&!R.some(r=>isF(r.vid,r.panel)))return toast('Star a panel first, then export it');
   toast('Making your PDF…');
-  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=22');
+  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=24');
     const ds=V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0]).filter(p=>!only||isF(v[4],p))})).filter(v=>!only||v.panels.length);
     made=labPdf({only,days:ds,rows:R.filter(r=>!only||isF(r.vid,r.panel)).map(r=>({...r,star:isF(r.vid,r.panel)})),pretty,day,fx,range,test:set==='test'});madeName=only?'Starred lab results':'Lab results';
   }catch(e){return toast(e.message==='load'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be made. ('+e.message+')')}
