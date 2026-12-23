@@ -76,7 +76,7 @@ function list(){
 function results(){
   head('Results',set==='test'&&mine?"Epic's made-up test patient, not you. Tap any test to see its history.":docs.length?'Tap any test to see its history.':'Your labs from every hospital, in one place.');
   if(!all.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">No results yet</h2><p class="s" style="margin:6px 0 18px">Connect a hospital, or add a lab PDF.</p><div class="ac" style="justify-content:center"><a class="btn p" style="display:inline-flex;align-items:center" href="#hospitals">Connect a hospital</a><button class="btn" data-up>Add PDF</button></div></div>';return}
-  $('main').innerHTML='<input type="search" id="q" placeholder="Search, such as ferritin" aria-label="Search results"><div class="chips" style="padding:4px 0 12px">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button class="btn" data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'<button class="btn p" data-up>Add PDF</button></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
+  $('main').innerHTML='<input type="search" id="q" placeholder="Search, such as ferritin" aria-label="Search results"><div class="chips" style="padding:4px 0 12px">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button class="btn" data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'<button class="btn p" data-up>Add PDF</button><button class="btn" data-ex>Export PDF</button></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
   $('q').value=S.q;list();
 }
 const opened={};
@@ -163,10 +163,12 @@ document.addEventListener('click',e=>{
   if('all' in d){if(b.dataset.sure)wipe();else{b.dataset.sure=1;b.textContent='Tap again to delete everything here'}}
   if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent=all.some(o=>o.src===d.off)?'Tap again to remove its results':'Tap again to remove'}}
   if('csv' in d)csv();
+  if('ex' in d)exportPdf();
+  if('sh' in d)sharePdf();
   if('find' in d)find();
   if(d.ah){const x=dir[d.ah],o={id:hid(x),n:x[0],u:x[1],a:x[2],t:x[3]};addH(o);mineH.push(o);saveH();$('add').close();msg=`${o.n} added. Tap Connect to sign in.`;route(true)}
   if(d.who){const p=pend;pend=null;if(d.who==='yes'&&p)keep(p.h,p.list,p.note);else{msg='Nothing was added.';route()}}
-  if('x' in d)$('dlg').close();
+  if('x' in d){$('dlg').close();made=null;$('sh').hidden=true}
   if(d.z){zoom=Math.max(1,Math.min(4,zoom+.5*d.z));fit()}
   if('ax' in d){draft=null;$('add').close()}
   if('dv' in d)show(draft.name,draft.data);
@@ -234,7 +236,7 @@ async function remove(id){
   try{if(db)await tx('readwrite',s=>s.delete(id))}catch(e){return toast('Could not delete it. Try again.')}
   all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'-'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
 }
-$('dlg').addEventListener('close',()=>{run++;$('pages').innerHTML=''});
+$('dlg').addEventListener('close',()=>{run++;made=null;$('sh').hidden=true;$('pages').innerHTML=''});
 addEventListener('hashchange',route);addEventListener('resize',chart);
 // ---- connecting: sign-in happens on the hospital's page; the access token is held in memory only and never saved
 let msg='',pend=null,busy='';
@@ -394,6 +396,20 @@ async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
   try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$)/.test(k))localStorage.removeItem(k)}catch(e){}
   for(const x of mineH)delete H[x.id];mineH=[];fav=[];all=[];use('mine');msg='Everything on this device was deleted.';route();
+}
+let made=null;
+const lazy=u=>new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{e.remove();n(Error('load'))};document.head.append(e)});
+async function exportPdf(){
+  toast('Making your PDF…');
+  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=11');
+    made=labPdf({days:V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0])})),rows:R,starred:new Set(fav),day,fx,range,test:set==='test'});
+  }catch(e){return toast(e.message==='load'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be made. ('+e.message+')')}
+  $('toast').textContent='';show('Lab results',made);$('sh').hidden=false;
+}
+async function sharePdf(){
+  if(!made)return;const n=`Lab results ${new Date().toLocaleDateString('en-CA')}.pdf`,f=new File([made],n,{type:'application/pdf'});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+  const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);
 }
 function csv(){
   const c=x=>{x=String(x??'');if(/^[=+@\t\r]|^-(?!\d)/.test(x))x="'"+x;return'"'+x.replace(/"/g,'""')+'"'};
