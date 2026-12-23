@@ -439,7 +439,7 @@ function removed(){
 let dir=null;
 async function find(){
   $('an').textContent='Add a hospital';document.querySelector('[data-ax]').textContent='Cancel';$('form').innerHTML='<div class="w"><input type="search" id="hs" placeholder="Hospital or clinic name" aria-label="Hospital or clinic name" autocomplete="off"><div id="hr"><p class="s">Loading the list…</p></div></div>';$('add').showModal();
-  try{dir??=await (await fetch('hospitals.json')).json()}catch(e){if($('hr'))$('hr').innerHTML='<p class="s">The list did not load. Check your connection and try again.</p>';return}
+  try{dir??=await (await fetch('hospitals.json?v=16')).json()}catch(e){if($('hr'))$('hr').innerHTML='<p class="s">The list did not load. Check your connection and try again.</p>';return}
   look();
 }
 function look(){
