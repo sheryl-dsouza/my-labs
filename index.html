@@ -26,10 +26,10 @@ main{flex:1 0 auto;padding-bottom:28px}
 .pk{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;min-height:56px;padding:9px 0}.pk b{font-weight:600}.pk small{display:block;font-size:14px;color:var(--soft)}
 .hc{background:var(--card);border-radius:18px;padding:16px;margin-top:12px}.hc h2{font:600 17px/1.3 var(--r)}.hc .ac{margin-top:12px}.hc .ac:empty{display:none}
 .tg{border:0;background:none;padding:0;min-height:44px;text-align:left;display:flex;align-items:center;gap:8px;flex:1;color:inherit}.tg em{font-style:normal;color:var(--soft);font-size:16px;margin-top:-6px}.tg[aria-expanded=true] em{transform:rotate(180deg);margin-top:6px}.tg small{display:block;font:400 14px/1.35 system-ui,sans-serif;color:var(--soft)}.dd{display:block;font:700 20px/1.25 var(--r)}
-.pn{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 16px}.pn h3{flex:1;font:600 16px/1.3 var(--r);overflow-wrap:anywhere}.px{display:none;border:0;background:var(--tint);width:32px;height:32px;border-radius:50%;padding:0;font-size:20px;line-height:1;color:var(--link);flex:none}.edit .px{display:block}.pq{margin:0 14px 14px}
+.pn{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:6px 6px 6px 16px}.tc{flex:none;font-size:14px;color:var(--soft)}.edit .pn{padding-right:14px}.pn h3{flex:1;padding-right:8px;font:600 16px/1.3 var(--r);overflow-wrap:anywhere}.px{display:none;border:0;background:var(--tint);width:32px;height:32px;border-radius:50%;padding:0;font-size:20px;line-height:1;color:var(--link);flex:none}.edit .px{display:block}.pq{margin:0 14px 14px}
 .g{font-size:14px;font-weight:700;color:var(--soft);padding:12px 0 6px}
-.r{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-top:1px solid var(--line)}
-.o{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;min-height:58px;border:0;background:none;text-align:left;padding:9px 0 9px 16px;color:inherit}.l{flex:1}.l b{display:block;font-weight:500;line-height:1.3;overflow-wrap:anywhere}.l small{display:block;font-size:13.5px;color:var(--soft);margin-top:1px;overflow-wrap:anywhere}.l i{font-style:normal;font-weight:600;color:var(--flagink)}.q{flex:none;max-width:52%;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.r{display:grid;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line)}
+.o{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;min-height:58px;border:0;background:none;text-align:left;padding:9px 16px;color:inherit}.l{flex:1}.l b{display:block;font-weight:500;line-height:1.3;overflow-wrap:anywhere}.l small{display:block;font-size:13.5px;color:var(--soft);margin-top:1px;overflow-wrap:anywhere}.l i{font-style:normal;font-weight:600;color:var(--flagink)}.q{flex:none;max-width:52%;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .w1 .o{display:block}.w1 .q{max-width:none;display:block;margin-top:4px}
 .x{grid-column:1/-1;padding:4px 16px 14px}
 .v.md{font-size:15px}.v.lt{font:400 15px/1.45 system-ui,sans-serif;color:var(--soft);white-space:pre-line;text-align:left}#tl .v.lt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -39,7 +39,7 @@ main{flex:1 0 auto;padding-bottom:28px}
 .ln{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:6px}.ln a,.ln button{border:0;background:none;padding:0;min-height:44px;display:inline-flex;align-items:center;font-size:15px;font-weight:600;color:var(--link)}
 .r.f .v{background:var(--flag);color:var(--flagink);border-radius:9px;padding:2px 9px}.r.f .v small{color:inherit}.r.hit{background:var(--tint)}
 .v{font:600 18px/1.3 var(--r);text-align:right}.v small{font:400 13px/1 system-ui,sans-serif;color:var(--soft)}
-.h{border:0;background:none;width:44px;min-height:44px;display:grid;place-items:center}
+.h{border:0;background:none;width:44px;min-height:44px;display:grid;place-items:center;flex:none}
 .h svg{width:20px;fill:none;stroke:light-dark(#c5bcd3,#5f5570);stroke-width:1.8}.h[aria-pressed=true] svg{fill:var(--star);stroke:var(--star)}
 .bar{position:relative;display:block;width:72px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--line) 25%,light-dark(#bfe0cd,#2f5a43) 25% 75%,var(--line) 75%)}
 .bar i{position:absolute;top:-2px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--card)}.f .bar i{background:var(--edge)}.crit .bar i{background:var(--redink)}
@@ -80,4 +80,4 @@ dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:100%;max-hei
 <dialog id="dlg" aria-label="PDF viewer"><div class="dt"><span id="dn"></span><button data-z="-1" aria-label="Zoom out">−</button><button data-z="1" aria-label="Zoom in">+</button><button data-sh id="sh" hidden>Save</button><button data-x>Close</button></div><div id="pages" tabindex="0"></div></dialog>
 <dialog id="add" aria-label="Add a PDF"><div class="dt"><span id="an">Add a PDF</span><button data-ax>Cancel</button></div><div id="form"></div></dialog>
 <input type="file" id="pf" accept="application/pdf,.pdf" hidden>
-<script src="pdf.min.js"></script><script src="reader.js?v=21"></script><script src="app.js?v=21"></script></body></html>
+<script src="pdf.min.js"></script><script src="reader.js?v=21"></script><script src="app.js?v=22"></script></body></html>

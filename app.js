@@ -43,7 +43,7 @@ const hist=t=>R.filter(r=>r.t===t);
 // removed items are hidden, not destroyed, so a hospital refresh does not bring them back and they can be restored
 const opened={};
 const raw=x=>x.replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(n));
-let closed=new Set;try{closed=new Set(JSON.parse(localStorage.getItem('closed'))||[])}catch(e){}
+let closed=new Set,shown=new Set;try{closed=new Set((JSON.parse(localStorage.getItem('closed'))||[]).filter(k=>!k.includes('|')))}catch(e){}
 const keepClosed=()=>{try{localStorage.setItem('closed',JSON.stringify([...closed]))}catch(e){}};
 let gone=[];try{gone=JSON.parse(localStorage.getItem('hidden'))||[]}catch(e){}
 const isGone=(w,k)=>gone.some(g=>g.w===w&&g.k===k);
@@ -73,19 +73,20 @@ let S={f:'all',q:'',a:'',b:'',t:''},fav=[];
 try{fav=(JSON.parse(localStorage.getItem('labs-fav'))||fav).filter(k=>k[0]==='u')}catch(e){}
 const snap=()=>0;
 
-const star=r=>`<button class="h" data-h="${r.k}" aria-pressed="${fav.includes(r.k)}" aria-label="Star ${r.name}, ${day(r.d)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/></svg></button>`;
+const star=(vid,p)=>`<button class="h" data-h="${esc(vid+'|'+raw(p))}" aria-pressed="${fav.includes(vid+'|'+raw(p))}" aria-label="Star ${pretty(p)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/></svg></button>`;
 const word=r=>r.flag.replace(/^[↑↓] /,''),arrow=r=>/^[↑↓]/.test(r.flag)?r.flag[0]+' ':'';
 function row(r,{title=r.name,hit=''}={}){
   const bar=r.num&&r.lo!=null&&r.hi>r.lo,pos=bar?Math.max(4,Math.min(96,25+50*(r.v-r.lo)/(r.hi-r.lo))):0,L=long(r.v),rg=L&&!r.lo?'':range(r)==='No range given'?'':range(r).replace(/^Normal /,'');
   const sub=(r.flag?`<i>${word(r)}</i>`:'')+(rg?`${r.flag?', normal ':'<span class="sr">Normal </span>'}${rg}`:'');
-  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${L?'w1':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><span class="l"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span><span class="q"><span class="v${L?' lt':String(fx(r)).length>12?' md':''}">${L?'':arrow(r)}${esc(fx(r))}${r.unit?` <small>${r.unit}</small>`:''}</span>${bar?`<span class="bar"><i style="left:${pos}%"></i></span>`:''}</span></button>${star(r)}</div>`;
+  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${L?'w1':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><span class="l"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span><span class="q"><span class="v${L?' lt':String(fx(r)).length>12?' md':''}">${L?'':arrow(r)}${esc(fx(r))}${r.unit?` <small>${r.unit}</small>`:''}</span>${bar?`<span class="bar"><i style="left:${pos}%"></i></span>`:''}</span></button></div>`;
 }
 const head=(t,p,back)=>$('head').innerHTML=(back?`<a href="${back[0]}">‹ ${back[1]}</a>`:'')+`<h1>${t}</h1><p>${p}</p>`;
 const count=n=>n?`<span class="fc">${n} flagged</span>`:'';
 
 const pass=r=>(S.f!=='flag'||r.flag)&&r.name.toLowerCase().includes(S.q.trim().toLowerCase());
-const panelCard=(vid,p,g,o={})=>{const n=g.filter(r=>r.flag).length,t=`<span>${pretty(p)}</span>`;
-  return `<div class="card"><div class="pn"><h3>${o.tog?o.tog(t):`<div class="tg">${t}</div>`}</h3>${count(n)}${cut(vid,p)}</div>${o.off?'':flagTop(g).map(r=>row(r,{hit:o.hit===r.k?'hit':''})).join('')}</div>`};
+const panelCard=(vid,p,g,o={})=>{const n=g.filter(r=>r.flag).length,t=`<span>${pretty(p)}${o.sub?`<small>${o.sub}</small>`:''}</span>`;
+  return `<div class="card"><div class="pn"><h3>${o.tog?o.tog(t):`<div class="tg">${t}</div>`}</h3>${n?count(n):`<span class="tc">${g.length} test${g.length>1?'s':''}</span>`}${star(vid,p)}${cut(vid,p)}</div>${o.off?'':flagTop(g).map(r=>row(r,{hit:o.hit===r.k?'hit':''})).join('')}</div>`};
+const tog=(k,off,can,body)=>can?`<button class="tg" data-cl="${esc(k)}" aria-expanded="${!off}">${body}<em aria-hidden="true">⌄</em></button>`:`<div class="tg">${body}</div>`;
 const flagTop=g=>[...g.filter(r=>r.crit),...g.filter(r=>r.flag&&!r.crit),...g.filter(r=>!r.flag)];
 const cut=(vid,p)=>`<button class="px" data-pr="${esc(vid+'|'+raw(p))}" aria-label="Remove ${p}">×</button>`;
 function list(){
@@ -93,10 +94,9 @@ function list(){
   for(const [d,hosp,pdf,ps,vid] of V){
     const rs=R.filter(r=>r.vid===vid&&pass(r)),none=!R.some(r=>r.vid===vid);if(!rs.length&&!(none&&S.f==='all'&&!S.q))continue;
     const all=!S.q&&S.f==='all',shutD=all&&closed.has(vid),nf=rs.filter(r=>r.flag).length;
-    const tog=(k,on,body)=>all?`<button class="tg" data-cl="${esc(k)}" aria-expanded="${!on}">${body}<em aria-hidden="true">⌄</em></button>`:`<div class="tg">${body}</div>`;
-    h+=`<section><div class="day">${tog(vid,shutD,`<span><b class="dd">${day(d)}</b><span class="s">${hosp}</span></span>`)}<span>${count(nf)}${pdf?`<button class="pb" data-pdf="${vid}" aria-label="View PDF, ${day(d)}">PDF</button>`:''}</span></div>`;
+    h+=`<section><div class="day">${tog(vid,shutD,all,`<span><b class="dd">${day(d)}</b><span class="s">${hosp}</span></span>`)}<span>${count(nf)}${pdf?`<button class="pb" data-pdf="${vid}" aria-label="View PDF, ${day(d)}">PDF</button>`:''}</span></div>`;
     if(none)h+=`<p class="s">PDF saved without separate values. <a href="#r-${vid}"><u>Open report</u></a></p>`;
-    if(!shutD)for(const [p] of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;const k=vid+'|'+raw(p),off=all&&closed.has(k);h+=panelCard(vid,p,g,{off,tog:t=>tog(k,off,t)})}
+    if(!shutD)for(const [p] of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;const k=vid+'|'+raw(p),off=all&&!shown.has(k);h+=panelCard(vid,p,g,{off,tog:t=>tog(k,off,all,t)})}
     h+='</section>';
   }
   $('tl').innerHTML=h||'<p class="empty s">No results match. Try another name or choose All.</p>';
@@ -108,7 +108,7 @@ function results(){
   head('Results',set==='test'?"Epic's made-up test patient, not you":R.length?`${R.length} results from ${nh} place${nh>1?'s':''}`:'Your labs from every hospital, in one place');
   if(!V.length&&all.length&&gone.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">Everything is removed</h2><p class="s" style="margin:6px 0 18px">Your results are still saved.</p><button class="btn p" data-gl>See removed results</button></div>';return}
   if(!all.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">No results yet</h2><p class="s" style="margin:6px 0 18px">Connect a hospital, or add a lab PDF.</p><div class="ac" style="justify-content:center"><a class="btn p" style="display:inline-flex;align-items:center" href="#hospitals">Connect a hospital</a><button class="btn" data-up>Add PDF</button></div></div>';return}
-  $('main').innerHTML='<input type="search" id="q" placeholder="Search tests" aria-label="Search tests"><div class="bar1"><div class="seg">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'</div><button class="btn p" data-up>Add PDF</button><details id="more"><summary aria-label="More options">•••</summary><div><button data-ex>Export PDF</button><button data-ca>'+(closed.size?'Expand all':'Collapse all')+'</button><button data-ed>'+(edit?'Done removing':'Remove panels')+'</button></div></details></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
+  $('main').innerHTML='<input type="search" id="q" placeholder="Search tests" aria-label="Search tests"><div class="bar1"><div class="seg">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'</div><button class="btn p" data-up>Add PDF</button><details id="more"><summary aria-label="More options">•••</summary><div><button data-ex>Export all as PDF</button><button data-exs>Export starred as PDF</button><button data-ca>'+(shown.size?'Collapse all':'Expand all')+'</button><button data-ed>'+(edit?'Done removing':'Remove panels')+'</button></div></details></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
   $('q').value=S.q;list();
 }
 function shut(){const x=$('hx');if(x){x.parentNode.querySelector('.o').setAttribute('aria-expanded','false');x.remove()}}
@@ -162,10 +162,9 @@ function report(vid,t){
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
-  head('Starred','The results you are keeping an eye on');
-  const ts=Object.keys(T).filter(t=>hist(t).some(r=>fav.includes(r.k)));
-  $('main').innerHTML=ts.map(t=>{const h=hist(t),n=h[0];
-    return `<div class="card" style="margin-top:14px"><div class="pn"><h3><div class="tg"><span>${n.name}<small>Latest ${esc(cutv(fx(n)))} ${n.unit}, ${day(n.d)}</small></span></div></h3>${n.flag?`<span class="fc">${word(n)}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)})).join('')}</div>`}).join('')||'<div class="empty"><h2 style="font-size:20px">Nothing starred yet</h2><p class="s" style="margin-top:6px">Tap the star beside a result to keep it here.</p></div>';
+  const on=V.flatMap(v=>v[3].filter(([p])=>fav.includes(v[4]+'|'+raw(p))).map(([p])=>({v,p,g:R.filter(r=>r.vid===v[4]&&r.panel===p)}))).filter(x=>x.g.length);
+  head('Starred',on.length?`${on.length} panel${on.length>1?'s':''} you starred`:'Panels you want to keep handy');
+  $('main').innerHTML=on.length?`<div class="bar1" style="margin:14px 0"><button class="btn p" data-exs>Export starred PDF</button></div>`+on.map(({v,p,g})=>{const k=v[4]+'|'+raw(p),off=!shown.has(k);return panelCard(v[4],p,g,{off,sub:`${day(v[0])}, ${v[1]}`,tog:t=>tog(k,off,true,t)})}).join(''):'<div class="empty"><h2 style="font-size:20px">Nothing starred yet</h2><p class="s" style="margin-top:6px">Tap the star beside a panel to keep it here.</p></div>';
 }
 const pos={};let cur='';
 function route(keep){
@@ -206,14 +205,15 @@ document.addEventListener('click',e=>{
   if(d.hr||d.ht||d.hv){const was=gone,x=d.hr?R.find(z=>z.k===d.hr):d.ht?hist(d.ht)[0]:null,v=d.hv&&V.find(z=>z[4]===d.hv);
     setGone([...was,d.hr?{w:'r',k:d.hr,n:x.name,s:`${day(x.d)}, ${x.hosp}`}:d.ht?{w:'t',k:d.ht,n:x.name,s:'Every result, now and in future'}:{w:'v',k:d.hv,n:'Report from '+day(v[0]),s:v[1]}]);
     if(!V.some(z=>location.hash.startsWith('#r-'+z[4]))&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
-  if('cl' in d){closed.has(d.cl)?closed.delete(d.cl):closed.add(d.cl);keepClosed();const y=b.getBoundingClientRect().top;list();document.querySelector('[data-ca]').textContent=closed.size?'Expand all':'Collapse all';const z=[...document.querySelectorAll('[data-cl]')].find(q=>q.dataset.cl===d.cl);if(z){scrollBy(0,z.getBoundingClientRect().top-y);z.focus({preventScroll:true})}}
-  if('ca' in d){if(closed.size)closed.clear();else for(const v of V)for(const [p] of v[3])closed.add(v[4]+'|'+raw(p));keepClosed();results()}
+  if('cl' in d){const st=d.cl.includes('|')?shown:closed;st.has(d.cl)?st.delete(d.cl):st.add(d.cl);keepClosed();const y=b.getBoundingClientRect().top;if(cur==='starred')starred();else list();if(document.querySelector('[data-ca]'))document.querySelector('[data-ca]').textContent=shown.size?'Collapse all':'Expand all';const z=[...document.querySelectorAll('[data-cl]')].find(q=>q.dataset.cl===d.cl);if(z){scrollBy(0,z.getBoundingClientRect().top-y);z.focus({preventScroll:true})}}
+  if('ca' in d){if(shown.size)shown.clear();else{closed.clear();for(const v of V)for(const [p] of v[3])shown.add(v[4]+'|'+raw(p))}keepClosed();results()}
   if('ed' in d){edit=!edit;results();if(edit)toast('Tap × beside a panel to remove it')}
   if('gl' in d)removed();
   if(d.gb){setGone(gone.filter((g,i)=>i!=d.gb));removed()}
   if('ga' in d){setGone([]);$('add').close();toast('Everything is back')}
   if('csv' in d)csv();
   if('ex' in d)exportPdf();
+  if('exs' in d)exportPdf(true);
   if('sh' in d)sharePdf();
   if('find' in d)find();
   if(d.ah){const x=dir[d.ah],o={id:hid(x),n:x[0],u:x[1],a:x[2],t:x[3]};addH(o);mineH.push(o);saveH();$('add').close();msg=`${o.n} added. Tap Connect to sign in.`;route(true)}
@@ -284,7 +284,7 @@ async function save(){
 }
 async function remove(id){
   try{if(db)await tx('readwrite',s=>s.delete(id))}catch(e){return toast('Could not delete it. Try again.')}
-  gone=gone.filter(g=>g.w==='t'||g.w==='pt'||g.k!==id&&!g.k.startsWith(id+'-')&&!g.k.startsWith(id+'|'));try{localStorage.setItem('hidden',JSON.stringify(gone))}catch(e){}all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'-'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
+  gone=gone.filter(g=>g.w==='t'||g.w==='pt'||g.k!==id&&!g.k.startsWith(id+'-')&&!g.k.startsWith(id+'|'));try{localStorage.setItem('hidden',JSON.stringify(gone))}catch(e){}all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'|'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
 }
 $('dlg').addEventListener('close',()=>{run++;made=null;$('sh').hidden=true;$('pages').innerHTML=''});
 addEventListener('hashchange',route);addEventListener('resize',chart);
@@ -440,24 +440,27 @@ async function disconnect(id){
   try{await forget(id);db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
   const out=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
   try{localStorage.removeItem('seen-'+id);if(!all.some(o=>o.src&&!!o.test===!!H[id].test))localStorage.removeItem('who-'+(H[id].test?'test':'mine'))}catch(e){}
-  setFav(fav.filter(k=>!out.some(g=>k.startsWith(g+'-'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
+  setFav(fav.filter(k=>!out.some(g=>k.startsWith(g+'|'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
 }
 async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
   try{for(const k of Object.keys(localStorage))if(/^(who-|seen-|labs-fav|added$|hidden$|closed$)/.test(k))localStorage.removeItem(k)}catch(e){}
   for(const x of mineH)delete H[x.id];mineH=[];gone=[];fav=[];all=[];use('mine');msg='Everything on this device was deleted.';route();
 }
-let made=null;
+let made=null,madeName='Lab results';
 const lazy=u=>new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{e.remove();n(Error('load'))};document.head.append(e)});
-async function exportPdf(){
+async function exportPdf(only){
+  const isF=(vid,p)=>fav.includes(vid+'|'+raw(p));
+  if(only&&!R.some(r=>isF(r.vid,r.panel)))return toast('Star a panel first, then export it');
   toast('Making your PDF…');
-  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=20');
-    made=labPdf({days:V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0])})),rows:R,starred:new Set(fav),pretty,day,fx,range,test:set==='test'});
+  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=22');
+    const ds=V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0]).filter(p=>!only||isF(v[4],p))})).filter(v=>!only||v.panels.length);
+    made=labPdf({only,days:ds,rows:R.filter(r=>!only||isF(r.vid,r.panel)).map(r=>({...r,star:isF(r.vid,r.panel)})),pretty,day,fx,range,test:set==='test'});madeName=only?'Starred lab results':'Lab results';
   }catch(e){return toast(e.message==='load'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be made. ('+e.message+')')}
-  $('toast').textContent='';show('Lab results',made);$('sh').hidden=false;
+  $('toast').textContent='';show(madeName,made);$('sh').hidden=false;
 }
 async function sharePdf(){
-  if(!made)return;const n=`Lab results ${new Date().toLocaleDateString('en-CA')}.pdf`,f=new File([made],n,{type:'application/pdf'});
+  if(!made)return;const n=`${madeName} ${new Date().toLocaleDateString('en-CA')}.pdf`,f=new File([made],n,{type:'application/pdf'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
   const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);
 }
@@ -497,6 +500,9 @@ function hospitals(){
   try{db=await idb();all=await tx('readonly',s=>s.getAll())}catch(e){}
   try{for(const k of await tx('readonly',s=>s.getAll(),'keys'))keys[k.id]=k}catch(e){}
   if(!dev&&(all.some(o=>o.test)||keys.test)){try{await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.test)q=s.delete(o.id);return q});await forget('test');for(const k of ['seen-test','who-test'])localStorage.removeItem(k)}catch(e){}all=all.filter(o=>!o.test);delete keys.test}
-  use(sets()[0]);await back();route();
+  use(sets()[0]);
+  // stars used to sit on single results; move each to its panel
+  if(fav.some(k=>!k.includes('|')))setFav([...new Set(fav.map(k=>{if(k.includes('|'))return k;const x=R.find(z=>z.k===k);return x&&x.vid+'|'+raw(x.panel)}).filter(Boolean))]);
+  await back();route();
   for(const id of Object.keys(keys)){let t=0;try{t=+new Date(localStorage.getItem('seen-'+id))}catch(e){}if(Date.now()-t>6*36e5)await refresh(id,true)}
 })();
