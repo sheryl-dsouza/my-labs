@@ -300,17 +300,25 @@ async function back(){
   busy='';
 }
 async function sync(id,token,pid){
-  const h=H[id],note=[],O=new URL(h.u).origin,hd={Authorization:'Bearer '+token,Accept:'application/fhir+json'};
+  const h=H[id],note=[],said=new Set,O=new URL(h.u).origin,hd={Authorization:'Bearer '+token,Accept:'application/fhir+json'};
   const get=async(u,x)=>{const url=new URL(u,h.u+'/');if(url.origin!==O)throw Error('The hospital pointed to an unexpected address.');let r;try{r=await fetch(url,{headers:{...hd,...x}})}catch(e){throw Error('The hospital did not let this browser read results (step: records).')}if(!r.ok)throw Error(`The hospital could not send this part (${r.status}).`);return r};
-  const list=async(type,q)=>{const out=[];let u=`${h.u}/${type}?${new URLSearchParams({patient:pid,...q})}`,n=0;while(u){if(++n>300)throw Error('Too many pages of results.');const b=await (await get(u)).json();for(const e of b.entry||[])if(e.resource?.resourceType===type)out.push(e.resource);u=b.link?.find(l=>l.relation==='next')?.url}return out};
+  const list=async(type,q)=>{const out=[];let u=`${h.u}/${type}?${new URLSearchParams({patient:pid,...q})}`,n=0;while(u){if(++n>300)throw Error('Too many pages of results.');const b=await (await get(u)).json();for(const e of b.entry||[])if(e.resource?.resourceType===type)out.push(e.resource);else if(e.resource?.resourceType==='OperationOutcome')for(const i of e.resource.issue||[]){const t=i.details?.text||i.diagnostics;if(t)said.add(t.slice(0,160))}u=b.link?.find(l=>l.relation==='next')?.url}return out};
   const soft=async(w,f,d)=>{try{return await f()}catch(e){note.push(w);return d}};
   const pt=await (await get(`${h.u}/Patient/${encodeURIComponent(pid)}`)).json();
   const obs=await list('Observation',{category:'laboratory',_count:200}); // must fully succeed, so nothing saved is replaced by a partial copy
   const reps=await soft('report groupings',()=>list('DiagnosticReport',{}),[]);
   const files=await soft('attached files',()=>list('DocumentReference',{}),[]);
+  // results named in a report but missing from the search are read one by one
+  const have=new Set(obs.map(o=>o.id)),miss=[...new Set(reps.flatMap(r=>(r.result||[]).map(x=>ref(x))).filter(x=>/^Observation\/./.test(x)&&!have.has(x.slice(12))))].slice(0,400);
+  for(let i=0;i<miss.length;i+=4)await Promise.all(miss.slice(i,i+4).map(async x=>{try{const o=await (await get(`${h.u}/Observation/${encodeURIComponent(x.slice(12))}`)).json();if(o.resourceType==='Observation')obs.push(o)}catch(e){}}));
   const out=convert(id,h,obs,reps,note);
   await attach(id,h,out,reps,files,get,note);
   const n=pt.name?.find(x=>x.use==='official')||pt.name?.[0]||{},who={f:(n.family||'').toLowerCase(),b:pt.birthDate||''},key='who-'+(h.test?'test':'mine');
+  const had=all.some(o=>o.src===id&&o.vals.length);
+  if(!out.length||had&&!out.some(o=>o.vals.length)){
+    const nm=h.test?` for ${[...(n.given||[]),n.family].filter(Boolean).join(' ')||'this patient'}`:'';
+    msg=`${h.n} connected, but sent no lab results${nm}. Received: ${obs.length} lab values, ${reps.length} reports, ${files.length} files.`+(note.length?` Could not get: ${note.join(', ')}.`:'')+(said.size?` The hospital said: ${[...said].slice(0,3).join(' ')}`:'')+(had?' Your saved results were kept.':'');return;
+  }
   let old=null;try{old=JSON.parse(localStorage.getItem(key))}catch(e){}
   const p={h:id,list:out,note};
   if(!h.test&&old&&(old.f!==who.f||old.b!==who.b)){pend=p;return}
@@ -392,7 +400,7 @@ function hospitals(){
   $('main').innerHTML=(msg?`<p class="note" aria-live="polite">${esc(msg)}</p>`:'')+
    (pend?`<div class="note"><b>This record has a different last name or birth date.</b><p>Only add it if it is yours.</p><div class="ac" style="margin-top:10px"><button class="btn p" data-who="no">Do not add</button><button class="btn" data-who="yes">It is mine, add it</button></div></div>`:'')+
    Object.entries(H).map(([id,h])=>{const n=all.filter(o=>o.src===id).reduce((a,o)=>a+o.vals.length,0),on=at(id),ready=h.test?TEST_ID:LIVE_ID;
-    return `<section class="hc"><h2>${h.n}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${on?'Refresh':'Connect'}</button>`:''}${on&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
+    return `<section class="hc"><h2>${h.n}</h2><p class="s">${busy===id?'Getting results. Keep this page open.':on?`${n} results, updated ${on}`:!ready?'Not available until Epic approves the app':h.test?'Made-up patients for trying the site. Test login: fhircamila, password epicepic1':'Not connected'}</p><div class="ac">${ready&&busy!==id?`<button class="btn p" data-go="${id}">${on?'Refresh':'Connect'}</button>`:''}${on&&busy!==id?`<button class="btn" data-off="${id}">Remove</button>`:''}</div></section>`}).join('')+
    `<section class="hc"><h2>On this device</h2><p class="s">Results are saved in this browser only. Keep your device locked.</p><div class="ac">${docs.length&&mine?'<button class="btn" data-csv>Export spreadsheet</button>':''}${all.length?'<button class="btn" data-all>Delete everything</button>':''}<a class="btn" style="display:inline-flex;align-items:center" href="terms.html">Terms and privacy</a></div></section>`;
 }
 (async()=>{
