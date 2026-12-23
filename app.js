@@ -26,6 +26,9 @@ const setName={mine:'your results',test:"Epic's made-up test patient"},now=()=>s
 const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const isNum=v=>/^-?\d+(\.\d+)?$/.test(v),nn=v=>isNum(String(v).trim())?+v:null;
 // same test only when name and unit agree
+const KEEP=new Set('TIBC UIBC CBC AST ALT ALP GGT LDH BUN MCV MCH MCHC RDW MPV WBC RBC HCT HGB TSH FSH LDL HDL VLDL CRP ESR ANA ANCA PTH SHBG DHEA DHEAS HCG PSA INR PTT APTT CCP ENA SSA SSB RNP DNA RNA DSDNA HIV HBV HCV HPV IGG IGA IGM IGE IGF BNP CK CO2 PCR ELISA IFA LC MS HLA AMH ACTH CEA TPO TTG NRBC COVID SARS NMR CKD EPI II III IV'.split(' ')),LOW=new Set('of by the and not for in to or with w per on from an as at is'.split(' '));
+const pretty=t=>{if(!t||/[a-z]/.test(t)||!/[A-Z]{4}/.test(t))return t;let first=true;
+  return t.replace(/[A-Z][A-Z0-9']*/g,w=>{const f=first;first=false;if(w==='EGFR')return'eGFR';if(KEEP.has(w)||/\d/.test(w))return w;if(LOW.has(w.toLowerCase())&&!f)return w.toLowerCase();if(w.length<=2)return w;w=w.toLowerCase();return f?w[0].toUpperCase()+w.slice(1):w})};
 const cutr=t=>t.length>70?t.slice(0,68).trim()+'…':t;
 const long=v=>typeof v==='string'&&v.length>60,cutv=v=>{v=String(v);return v.length>24?v.slice(0,22).trim()+'…':v};
 const tid=x=>long(x.v)&&x.rid?'w'+x.rid.toLowerCase().replace(/[^a-z0-9]/g,''):x.code?'l'+(x.code+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,''):'n'+(x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,'')+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,'');
@@ -50,8 +53,8 @@ function build(){
       for(const x of docs.find(o=>o.id===vid).vals){
         const own=tid(x),t=same(x);if(seen[own])continue;seen[own]=1;if(isGone('p',vid+'|'+(x.panel||'Results'))||isGone('pt',(x.panel||'Results').toLowerCase())||isGone('r',vid+'-'+own)||isGone('t',t))continue;
         const num=isNum(x.v),v=num?+x.v:x.v,rt=num&&x.lo===''&&x.hi===''&&x.norm?x.norm.replace(/^\s*(?:(?:normal|reference|ref\.?|standard)\s*)?(?:range|value|interval)?s?\s*:\s*/i,'').trim():'',sp=rt?labReader.span(rt):null,lo=nn(sp?sp.lo:x.lo),hi=nn(sp?sp.hi:x.hi),unit=x.unit||sp?.unit||'';
-        (T[t]??=[esc(x.name),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
-        R.push({k:vid+'-'+own,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(x.name),unit:esc(unit),rt,at:x.at,
+        (T[t]??=[esc(pretty(x.name)),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
+        R.push({k:vid+'-'+own,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(pretty(x.name)),unit:esc(unit),rt,at:x.at,
           crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
       }}
   }
@@ -66,14 +69,18 @@ try{fav=(JSON.parse(localStorage.getItem('labs-fav'))||fav).filter(k=>k[0]==='u'
 const snap=()=>0;
 
 const star=r=>`<button class="h" data-h="${r.k}" aria-pressed="${fav.includes(r.k)}" aria-label="Star ${r.name}, ${day(r.d)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/></svg></button>`;
+const word=r=>r.flag.replace(/^[↑↓] /,''),arrow=r=>/^[↑↓]/.test(r.flag)?r.flag[0]+' ':'';
 function row(r,{title=r.name,hit=''}={}){
-  const bar=r.num&&r.lo!=null&&r.hi>r.lo,pos=bar?Math.max(2,Math.min(98,25+50*(r.v-r.lo)/(r.hi-r.lo))):0;
-  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><div class="n"><b>${title}<em aria-hidden="true">⌄</em></b>${r.flag?`<span class="b">${r.flag}</span>`:''}</div><div class="v${long(r.v)?' lt':String(fx(r)).length>18?' md':''}">${esc(fx(r))} <small>${r.unit}</small></div>${bar?`<div class="bar"><i style="left:${pos}%"></i></div>`:''}<div class="n s"><span>${long(r.v)&&!r.lo?'Written result':range(r)}</span><span>${long(r.v)&&!cur.startsWith('r-')?'Tap to read':''}</span></div></button>${star(r)}</div>`;
+  const bar=r.num&&r.lo!=null&&r.hi>r.lo,pos=bar?Math.max(4,Math.min(96,25+50*(r.v-r.lo)/(r.hi-r.lo))):0,L=long(r.v),rg=L&&!r.lo?'':range(r)==='No range given'?'':range(r).replace(/^Normal /,'');
+  const sub=(r.flag?`<i>${word(r)}</i>`:'')+(rg?`${r.flag?', normal ':'<span class="sr">Normal </span>'}${rg}`:'');
+  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${L?'w1':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><span class="l"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span><span class="q"><span class="v${L?' lt':String(fx(r)).length>12?' md':''}">${L?'':arrow(r)}${esc(fx(r))}${r.unit?` <small>${r.unit}</small>`:''}</span>${bar?`<span class="bar"><i style="left:${pos}%"></i></span>`:''}</span></button>${star(r)}</div>`;
 }
 const head=(t,p,back)=>$('head').innerHTML=(back?`<a href="${back[0]}">‹ ${back[1]}</a>`:'')+`<h1>${t}</h1><p>${p}</p>`;
-const count=n=>n?`<span class="b">${n} flagged</span>`:'';
+const count=n=>n?`<span class="fc">${n} flagged</span>`:'';
 
 const pass=r=>(S.f!=='flag'||r.flag)&&r.name.toLowerCase().includes(S.q.trim().toLowerCase());
+const panelCard=(vid,p,g,o={})=>{const n=g.filter(r=>r.flag).length,t=`<span>${pretty(p)}</span>`;
+  return `<div class="card"><div class="pn"><h3>${o.tog?o.tog(t):`<div class="tg">${t}</div>`}</h3>${count(n)}${cut(vid,p)}</div>${o.off?'':flagTop(g).map(r=>row(r,{hit:o.hit===r.k?'hit':''})).join('')}</div>`};
 const flagTop=g=>[...g.filter(r=>r.crit),...g.filter(r=>r.flag&&!r.crit),...g.filter(r=>!r.flag)];
 const cut=(vid,p)=>`<button class="px" data-pr="${esc(vid+'|'+raw(p))}" aria-label="Remove ${p}">×</button>`;
 function list(){
@@ -84,17 +91,19 @@ function list(){
     const tog=(k,on,body)=>all?`<button class="tg" data-cl="${esc(k)}" aria-expanded="${!on}">${body}<em aria-hidden="true">⌄</em></button>`:`<div class="tg">${body}</div>`;
     h+=`<section><div class="day">${tog(vid,shutD,`<span><b class="dd">${day(d)}</b><span class="s">${hosp}</span></span>`)}<span>${count(nf)}${pdf?`<button class="pb" data-pdf="${vid}" aria-label="View PDF, ${day(d)}">PDF</button>`:''}</span></div>`;
     if(none)h+=`<p class="s">PDF saved without separate values. <a href="#r-${vid}"><u>Open report</u></a></p>`;
-    if(!shutD)for(const [p] of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;const k=vid+'|'+raw(p),off=all&&closed.has(k),n=g.filter(r=>r.flag).length;
-      h+=`<div class="pn"><h3>${tog(k,off,`<span>${p}</span>`)}</h3>${count(n)}${cut(vid,p)}</div>${off?'':flagTop(g).map(r=>row(r)).join('')}`}
+    if(!shutD)for(const [p] of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;const k=vid+'|'+raw(p),off=all&&closed.has(k);h+=panelCard(vid,p,g,{off,tog:t=>tog(k,off,t)})}
     h+='</section>';
   }
   $('tl').innerHTML=h||'<p class="empty s">No results match. Try another name or choose All.</p>';
 }
+let edit=false;
 function results(){
-  head('Results',set==='test'&&mine?"Epic's made-up test patient, not you. Tap any test to see its history.":docs.length?'Tap any test to see its history.':'Your labs from every hospital, in one place.');
+  document.body.classList.toggle('edit',edit);
+  const nh=new Set(V.map(v=>v[1])).size;
+  head('Results',set==='test'?"Epic's made-up test patient, not you":R.length?`${R.length} results from ${nh} place${nh>1?'s':''}`:'Your labs from every hospital, in one place');
   if(!V.length&&all.length&&gone.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">Everything is removed</h2><p class="s" style="margin:6px 0 18px">Your results are still saved.</p><button class="btn p" data-gl>See removed results</button></div>';return}
   if(!all.length){$('main').innerHTML='<div class="empty"><h2 style="font-size:22px">No results yet</h2><p class="s" style="margin:6px 0 18px">Connect a hospital, or add a lab PDF.</p><div class="ac" style="justify-content:center"><a class="btn p" style="display:inline-flex;align-items:center" href="#hospitals">Connect a hospital</a><button class="btn" data-up>Add PDF</button></div></div>';return}
-  $('main').innerHTML='<input type="search" id="q" placeholder="Search, such as ferritin" aria-label="Search results"><div class="chips" style="padding:4px 0 12px">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button class="btn" data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'<button class="btn p" data-up>Add PDF</button><button class="btn" data-ex>Export PDF</button><button class="btn" data-ca>'+(closed.size?'Expand all':'Collapse all')+'</button></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
+  $('main').innerHTML='<input type="search" id="q" placeholder="Search tests" aria-label="Search tests"><div class="bar1"><div class="seg">'+[['all','All'],['flag','Flagged']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('')+'</div><button class="btn p" data-up>Add PDF</button><details id="more"><summary aria-label="More options">•••</summary><div><button data-ex>Export PDF</button><button data-ca>'+(closed.size?'Expand all':'Collapse all')+'</button><button data-ed>'+(edit?'Done removing':'Remove panels')+'</button></div></details></div>'+(sets().length>1?`<div class="mode s"><span>Showing ${setName[now()]}</span>${sets().filter(x=>x!==now()).map(x=>`<button data-mode="${x}">Show ${setName[x]}</button>`).join('')}</div>`:'')+'<div id="tl"></div>';
   $('q').value=S.q;list();
 }
 function shut(){const x=$('hx');if(x){x.parentNode.querySelector('.o').setAttribute('aria-expanded','false');x.remove()}}
@@ -104,10 +113,12 @@ function open(k){
   if(S.k!==k)S={...S,k,t:r.t,a:(r.prev||r).k,b:(r.prev?r:h[0]).k};
   const op=s=>h.map(q=>`<option value="${q.k}" ${q.k===s?'selected':''}>${day(q.d)}</option>`).join('');
   const x=document.createElement('div');x.className='x';x.id='hx';
-  x.innerHTML=`<div class="ac">${here?'':`<a class="btn p" href="#r-${k}">Open full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button class="btn" data-pdf="${r.vid}" data-pt="${r.t}">${r.at||!mine?'Show in PDF':'View PDF'}</button>`:''}<button class="btn" data-rv="${k}">Remove</button></div><div id="rv"></div>`+(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s" style="padding-top:12px">No earlier results for this test yet.</p>':
-   (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green band: normal range at the latest lab.</p>`:'')+
-   `<div class="g" style="padding-top:16px">History</div>`+h.map(q=>`<a class="hl" href="#r-${q.k}"><span>${day(q.d)}${q===r?' (this one)':''}<small>${q.hosp}</small></span><span>${q.flag?`<span class="b">${q.flag}</span>`:''}${esc(fx(q))} ${q.unit}</span></a>`).join('')+
-   `<section class="cmp"><h2>Compare two dates</h2><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></section>`);
+  const flagTxt=q=>q.flag?`<span class="b${q.crit?' cr':''}">${q.flag}</span>`:'';
+  x.innerHTML=(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s">No other results for this test yet.</p>':
+   (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green shows the normal range</p>`:'')+
+   `<div class="hs">`+h.map(q=>`<a class="hl${q===r?' me':''}" href="#r-${q.k}"><span>${day(q.d)}<small>${q.hosp}</small></span><span>${flagTxt(q)}${esc(fx(q))} <small>${q.unit}</small></span></a>`).join('')+`</div>`+
+   `<details class="cmp"><summary>Compare two dates</summary><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></details>`)+
+   `<div class="ln">${here?'':`<a href="#r-${k}">Full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button data-pdf="${r.vid}" data-pt="${r.t}">${r.at?'Show in PDF':'View PDF'}</button>`:''}<button data-rv="${k}">Remove</button></div><div id="rv"></div>`;
   el.append(x);el.querySelector('.o').setAttribute('aria-expanded','true');compare();chart();
 }
 function compare(){
@@ -123,32 +134,33 @@ function compare(){
 }
 function chart(){
   const el=$('ch');if(!el||!hist(S.t).some(r=>r.num))return;
-  const h=hist(S.t).filter(r=>r.num).reverse(),W=el.clientWidth,H=220,l=h.at(-1),vs=h.map(r=>r.v);
+  const h=hist(S.t).filter(r=>r.num).reverse(),W=el.clientWidth,H=190,l=h.at(-1),vs=h.map(r=>r.v),lab=r=>h.length<7||r===l||r===h[0]||r.v===Math.min(...vs)||r.v===Math.max(...vs)||r.k===S.k;
   let lo=Math.min(...vs),hi=Math.max(...vs);
   // show the nearest edge of the normal range without flattening the line
-  if(l.lo!=null&&l.lo>=lo-(hi-lo||1)*2)lo=Math.min(lo,l.lo);if(l.hi!=null&&l.hi<=hi+(hi-lo||1)*2)hi=Math.max(hi,l.hi);
+  const sp=(hi-lo||Math.abs(hi)*.2||1)*2.5,L0=lo,H0=hi;for(const e of [l.lo,l.hi])if(e!=null&&e>=L0-sp&&e<=H0+sp){lo=Math.min(lo,e);hi=Math.max(hi,e)}
   const pad=(hi-lo||1)*.2;lo-=pad;hi+=pad;
   const t0=+new Date(h[0].d),t1=+new Date(l.d),X=r=>26+(W-52)*(new Date(r.d)-t0)/(t1-t0||1),Y=v=>24+(H-60)*(hi-v)/(hi-lo);
   const c=v=>Math.max(lo,Math.min(hi,v)),band=l.lo!=null||l.hi!=null,y1=Y(c(l.hi??hi)),y2=Y(c(l.lo??lo));
+  el.nextElementSibling.hidden=!band||y2-y1<2;
   el.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  el.innerHTML=(band?`<rect x="0" y="${y1}" width="${W}" height="${y2-y1}" fill="var(--ok)" opacity=".16"/>`:'')+`<polyline points="${h.map(r=>X(r)+','+Y(r.v)).join(' ')}" fill="none" stroke="var(--link)" stroke-width="2.500"/>`+
-   h.map(r=>`<a href="#r-${r.k}" aria-label="${day(r.d)}: ${fx(r)} ${r.unit} ${r.flag}"><circle cx="${X(r)}" cy="${Y(r.v)}" r="20" fill="transparent"/><circle cx="${X(r)}" cy="${Y(r.v)}" r="7" fill="${r.flag?'var(--edge)':'var(--link)'}" stroke="var(--bg)" stroke-width="2"/><text x="${X(r)}" y="${Y(r.v)-13}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">${fx(r)}</text></a>`).join('')+
+  el.innerHTML=(band?`<rect x="0" y="${y1}" width="${W}" height="${y2-y1}" fill="var(--ok)" opacity=".13" rx="6"/>`:'')+`<polyline points="${h.map(r=>X(r)+','+Y(r.v)).join(' ')}" fill="none" stroke="var(--link)" stroke-width="2.500"/>`+
+   h.map(r=>`<a href="#r-${r.k}" aria-label="${day(r.d)}: ${fx(r)} ${r.unit} ${r.flag}"><circle cx="${X(r)}" cy="${Y(r.v)}" r="20" fill="transparent"/><circle cx="${X(r)}" cy="${Y(r.v)}" r="${r.k===S.k?7:5}" fill="${r.flag?'var(--edge)':'var(--link)'}" stroke="var(--card)" stroke-width="2"/><text x="${X(r)}" y="${Y(r.v)-13}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${lab(r)?fx(r):''}</text></a>`).join('')+
    `<text x="4" y="${H-8}" font-size="13" fill="var(--soft)">${day(h[0].d)}</text><text x="${W-4}" y="${H-8}" text-anchor="end" font-size="13" fill="var(--soft)">${day(l.d)}</text>`;
 }
 function report(vid,t){
   const v=V.find(x=>x[4]===vid),d=v[0],rs=R.filter(r=>r.vid===vid);
   const more=mine&&docs.find(o=>o.id===vid).more||[];
-  head(day(d),`${v[1]}. ${set==='test'?'Test patient, not you':'Full report'}.`,['#reports','Results']);
+  head(day(d),v[1]+(set==='test'?'. Test patient, not you':''),['#reports','Results']);
   $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
    more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
-   v[3].filter(([p])=>rs.some(r=>r.panel===p)).map(([p])=>`<div class="pn"><h3><div class="tg"><span>${p}</span></div></h3>${count(rs.filter(r=>r.panel===p&&r.flag).length)}${cut(vid,p)}</div>`+flagTop(rs.filter(r=>r.panel===p)).map(r=>row(r,{hit:t&&r.k===vid+'-'+t?'hit':''})).join('')).join('')+'<p class="s" style="padding-top:16px">Tap any test to see its history.</p>'+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
+   v[3].filter(([p])=>rs.some(r=>r.panel===p)).map(([p])=>panelCard(vid,p,rs.filter(r=>r.panel===p),{hit:t&&vid+'-'+t})).join('')+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
   if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
-  head('Starred','Results you starred, next to the latest value. ');
+  head('Starred','The results you are keeping an eye on');
   const ts=Object.keys(T).filter(t=>hist(t).some(r=>fav.includes(r.k)));
   $('main').innerHTML=ts.map(t=>{const h=hist(t),n=h[0];
-    return `<section><div class="day"><div><h2>${n.name}</h2><span class="s">Latest ${esc(cutv(fx(n)))} ${n.unit}, ${day(n.d)}</span></div>${n.flag?`<span class="b">${n.flag}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)+' · '+r.hosp})).join('')}</section>`}).join('')||'<div class="empty"><p>No starred results yet.</p><p class="s">Tap the star beside any result to keep it here.</p></div>';
+    return `<div class="card" style="margin-top:14px"><div class="pn"><h3><div class="tg"><span>${n.name}<small>Latest ${esc(cutv(fx(n)))} ${n.unit}, ${day(n.d)}</small></span></div></h3>${n.flag?`<span class="fc">${word(n)}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)})).join('')}</div>`}).join('')||'<div class="empty"><h2 style="font-size:20px">Nothing starred yet</h2><p class="s" style="margin-top:6px">Tap the star beside a result to keep it here.</p></div>';
 }
 const pos={};let cur='';
 function route(keep){
@@ -169,7 +181,7 @@ const setFav=l=>{fav=l;try{localStorage.setItem('labs-fav',JSON.stringify(l))}ca
   if(cur==='starred')route(true)};
 addEventListener('scroll',()=>{if((location.hash.slice(1)||'reports')===cur)pos[cur]=scrollY},{passive:true});
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  const mo=$('more');if(mo&&mo.open&&!e.target.closest('summary'))mo.open=false;const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.h){const was=fav,on=was.includes(d.h);setFav(on?was.filter(k=>k!==d.h):[...was,d.h]);toast(on?'Star removed':'Starred',()=>setFav(was))}
   if(d.o){if(b.getAttribute('aria-expanded')==='true'){shut();delete opened[cur]}else{const y0=b.getBoundingClientRect().top;open(d.o);scrollBy(0,b.getBoundingClientRect().top-y0)}snap()}
   if(d.f){S.f=d.f;results();snap()}
@@ -182,15 +194,16 @@ document.addEventListener('click',e=>{
   if(d.rv){const x=R.find(z=>z.k===d.rv),n=hist(x.t).length;$('rv').innerHTML=$('rv').innerHTML?'':`<div class="note"><b>Remove what?</b><div class="ac" style="margin-top:10px"><button class="btn" data-hr="${x.k}">Only this result</button>${n>1?`<button class="btn" data-ht="${x.t}">All ${n} ${x.name} results, and future ones</button>`:`<button class="btn" data-ht="${x.t}">${x.name}, now and in future</button>`}</div></div>`}
   if(d.pr){const at=b.closest('.pn'),was=at.nextElementSibling;document.querySelectorAll('.pq').forEach(z=>z.remove());if(!(was&&was.classList.contains('pq'))){
     const v=V.find(z=>d.pr.startsWith(z[4]+'|')),p=esc(d.pr.slice(v[4].length+1));
-    at.insertAdjacentHTML('afterend',`<div class="note pq"><b>Remove ${p}?</b><div class="ac" style="margin-top:10px"><button class="btn" data-hp="${esc(d.pr)}">Only from ${day(v[0])}</button><button class="btn" data-hq="${esc(d.pr)}">Every one, now and in future</button></div></div>`)}}
+    at.insertAdjacentHTML('afterend',`<div class="note pq"><b>Remove ${pretty(p)}?</b><div class="ac" style="margin-top:10px"><button class="btn" data-hp="${esc(d.pr)}">Only from ${day(v[0])}</button><button class="btn" data-hq="${esc(d.pr)}">Every one, now and in future</button></div></div>`)}}
   if(d.hp||d.hq){const was=gone,k=d.hp||d.hq,v=V.find(z=>k.startsWith(z[4]+'|')),p=k.slice(v[4].length+1);
-    setGone([...was,d.hp?{w:'p',k,n:esc(p),s:`Panel, ${day(v[0])}, ${v[1]}`}:{w:'pt',k:p.toLowerCase(),n:esc(p),s:'Every panel with this name, now and in future'}]);
+    setGone([...was,d.hp?{w:'p',k,n:esc(pretty(p)),s:`Panel, ${day(v[0])}, ${v[1]}`}:{w:'pt',k:p.toLowerCase(),n:esc(pretty(p)),s:'Every panel with this name, now and in future'}]);
     if(!V.some(z=>z[4]===v[4])&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
   if(d.hr||d.ht||d.hv){const was=gone,x=d.hr?R.find(z=>z.k===d.hr):d.ht?hist(d.ht)[0]:null,v=d.hv&&V.find(z=>z[4]===d.hv);
     setGone([...was,d.hr?{w:'r',k:d.hr,n:x.name,s:`${day(x.d)}, ${x.hosp}`}:d.ht?{w:'t',k:d.ht,n:x.name,s:'Every result, now and in future'}:{w:'v',k:d.hv,n:'Report from '+day(v[0]),s:v[1]}]);
     if(!V.some(z=>location.hash.startsWith('#r-'+z[4]))&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
   if('cl' in d){closed.has(d.cl)?closed.delete(d.cl):closed.add(d.cl);keepClosed();const y=b.getBoundingClientRect().top;list();document.querySelector('[data-ca]').textContent=closed.size?'Expand all':'Collapse all';const z=[...document.querySelectorAll('[data-cl]')].find(q=>q.dataset.cl===d.cl);if(z){scrollBy(0,z.getBoundingClientRect().top-y);z.focus({preventScroll:true})}}
   if('ca' in d){if(closed.size)closed.clear();else for(const v of V)for(const [p] of v[3])closed.add(v[4]+'|'+raw(p));keepClosed();results()}
+  if('ed' in d){edit=!edit;results();if(edit)toast('Tap × beside a panel to remove it')}
   if('gl' in d)removed();
   if(d.gb){setGone(gone.filter((g,i)=>i!=d.gb));removed()}
   if('ga' in d){setGone([]);$('add').close();toast('Everything is back')}
@@ -433,8 +446,8 @@ let made=null;
 const lazy=u=>new Promise((y,n)=>{const e=document.createElement('script');e.src=u;e.onload=y;e.onerror=()=>{e.remove();n(Error('load'))};document.head.append(e)});
 async function exportPdf(){
   toast('Making your PDF…');
-  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=19');
-    made=labPdf({days:V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0])})),rows:R,starred:new Set(fav),day,fx,range,test:set==='test'});
+  try{if(!window.jspdf)await lazy('jspdf.min.js');if(!window.labPdf)await lazy('export.js?v=20');
+    made=labPdf({days:V.map(v=>({d:v[0],hosp:v[1],vid:v[4],panels:v[3].map(p=>p[0])})),rows:R,starred:new Set(fav),pretty,day,fx,range,test:set==='test'});
   }catch(e){return toast(e.message==='load'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be made. ('+e.message+')')}
   $('toast').textContent='';show('Lab results',made);$('sh').hidden=false;
 }

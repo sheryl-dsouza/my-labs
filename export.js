@@ -1,6 +1,6 @@
 'use strict';
 // Builds the printable report on the device. Nothing is sent anywhere.
-function labPdf({days,rows,starred,day,fx,range,test}){
+function labPdf({days,rows,starred,pretty=x=>x,day,fx,range,test}){
   const un=s=>String(s??'').replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(n)).replace(/≥/g,'>=').replace(/≤/g,'<=').replace(/μ/g,'µ').replace(/[‐‑−]/g,'-').replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•…\n]/g,'').trim();
   const doc=new jspdf.jsPDF({unit:'pt',format:'letter'}),W=612,H=792,M=42,B=H-46,R=W-M;
   const INK=[29,23,41],SOFT=[98,91,112],LINE=[222,215,232],TOP=[74,42,122],TINT=[238,231,250],AMB=[138,84,0],RED=[160,25,22];
@@ -49,7 +49,7 @@ function labPdf({days,rows,starred,day,fx,range,test}){
     title();
     if(!rs.length){put('PDF saved without separate values.',X.name,y+17,9.5,SOFT);y+=26;continue}
     for(const p of ps){const a=rs.filter(r=>r.panel===p),g=[...a.filter(r=>r.crit),...a.filter(r=>r.flag&&!r.crit),...a.filter(r=>!r.flag)];if(!g.length)continue;
-      {const h=plan(g[0]).h;if(y+20+Math.min(h,200)>B){page();title(1)}put(wrap(p,R-M-10,11,true)[0],M,y+16,11,TOP,true);y+=24}
+      {const h=plan(g[0]).h;if(y+20+Math.min(h,200)>B){page();title(1)}put(wrap(pretty(p),R-M-10,11,true)[0],M,y+16,11,TOP,true);y+=24}
       for(const r of g)flow(plan(r),()=>title(1))}
   }
   const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);put(`Made with My Labs on ${day(new Date().toLocaleDateString('en-CA'))}. Check anything important against the original report.`,M,H-24,8,SOFT);put(`${i} of ${n}`,R,H-24,8,SOFT,false,{align:'right'})}
