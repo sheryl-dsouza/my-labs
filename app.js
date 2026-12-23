@@ -48,22 +48,36 @@ const keepClosed=()=>{try{localStorage.setItem('closed',JSON.stringify([...close
 let gone=[];try{gone=JSON.parse(localStorage.getItem('hidden'))||[]}catch(e){}
 const isGone=(w,k)=>gone.some(g=>g.w===w&&g.k===k);
 const setGone=l=>{gone=l;try{localStorage.setItem('hidden',JSON.stringify(l))}catch(e){}build();opened[cur]=undefined;route(true)};
+// everything from one hospital on one date is one report, however many PDFs or connections it came from
+let gid={},grp={};
+const place=h=>h.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\b(llc|pllc|inc|pc|llp|health|the)\b/g,' ').replace(/\s+/g,' ').trim();
+const pdfs=vid=>(grp[vid]||[]).flatMap(o=>[...(o.data?[{name:o.name,data:o.data,doc:o.id}]:[]),...(o.more||[]).map(f=>({...f,doc:o.id}))]);
 function build(){
-  R=[];
+  R=[];gid={};grp={};
+  {const by={};for(const o of [...docs].sort((a,b)=>!!b.src-!!a.src||a.id.localeCompare(b.id)))(by[o.d+'|'+place(o.hosp)]??=[]).push(o);
+   for(const g of Object.values(by)){grp[g[0].id]=g;for(const o of g)gid[o.id]=g[0].id}}
+  // stars follow their panel when reports are combined
+  {const f=[...new Set(fav.map(k=>{const i=k.indexOf('|');return i>0&&gid[k.slice(0,i)]?gid[k.slice(0,i)]+k.slice(i):k}))];if(f.join()!==fav.join()){fav=f;try{localStorage.setItem('labs-fav',JSON.stringify(f))}catch(e){}}}
   const code={};for(const o of docs)for(const x of o.vals)if(x.code)(code[canon(x)]??=new Set).add(tid(x));
   const same=x=>{if(x.code||long(x.v))return tid(x);const c=canon(x),q=code[c];return q&&q.size===1?[...q][0]:c};
   if(mine){
-    T={};V=[...docs].filter(o=>!isGone('v',o.id)).sort((a,b)=>b.d.localeCompare(a.d)||b.id.localeCompare(a.id)).map(o=>[o.d,esc(o.hosp),o.data?1:0,[...new Set(o.vals.map(x=>esc(x.panel||'Results')))].map(p=>[p]),o.id]);
-    for(const [d,hosp,,,vid] of V){const seen={};
-      for(const x of docs.find(o=>o.id===vid).vals){
-        const own=tid(x),t=same(x);if(seen[own])continue;seen[own]=1;if(isGone('p',vid+'|'+(x.panel||'Results'))||isGone('pt',(x.panel||'Results').toLowerCase())||isGone('r',vid+'-'+own)||isGone('t',t)||isGone('t',own))continue;
+    T={};const hid=o=>gone.some(g=>g.w==='v'&&(g.k===o.id||g.ks?.includes(o.id)));
+    V=Object.entries(grp).map(([vid,g])=>[vid,g.filter(o=>!hid(o))]).filter(([,g])=>g.length).sort(([,a],[,b])=>b[0].d.localeCompare(a[0].d)||b[0].id.localeCompare(a[0].id)).map(([vid,g])=>[g[0].d,esc(g[0].hosp),pdfs(vid).length,[...new Set(g.flatMap(o=>o.vals.map(x=>esc(x.panel||'Results'))))].map(p=>[p]),vid]);
+    for(const [d,hosp,,,vid] of V){const had={};
+      for(const o of grp[vid]){if(hid(o))continue;const seen={},mineK=[];for(const x of o.vals){
+        const base=tid(x),t=same(x),ck=canon(x)+'|'+x.v.toLowerCase();
+        // the same value again from another copy of this report is shown once
+        if(had[ck]){if(!had[ck].at&&x.at){had[ck].at=x.at;had[ck].doc=o.id}continue}
+        const vs=seen[base]??=[];if(vs.includes(x.v))continue;const own=vs.length?base+'q'+vs.length:base;vs.push(x.v);
+        const id=o.id;if(grp[vid].some(z=>isGone('p',z.id+'|'+(x.panel||'Results')))||isGone('pt',(x.panel||'Results').toLowerCase())||isGone('r',id+'-'+own)||isGone('t',t)||isGone('t',own))continue;
         const num=isNum(x.v),v=num?+x.v:x.v,rt=num&&x.lo===''&&x.hi===''&&x.norm?x.norm.replace(/^\s*(?:(?:normal|reference|ref\.?|standard)\s*)?(?:range|value|interval)?s?\s*:\s*/i,'').trim():'',sp=rt?labReader.span(rt):null,lo=nn(sp?sp.lo:x.lo),hi=nn(sp?sp.hi:x.hi),unit=x.unit||sp?.unit||'';
         (T[t]??=[esc(pretty(x.name)),esc(x.unit),0,0,0])[4]=Math.max(T[t]?.[4]||0,num?(x.v.split('.')[1]||'').length:0);
-        R.push({k:vid+'-'+own,vid,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(pretty(x.name)),unit:esc(unit),rt,at:x.at,
-          crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')});
-      }}
+        const rec={k:id+'-'+own,vid,doc:id,d,hosp,panel:esc(x.panel||'Results'),t,v,num,lo:num?lo:x.norm||(x.lo&&x.hi?x.lo+'–'+x.hi:x.hi?'up to '+x.hi:x.lo?x.lo+' or more':null),hi,name:esc(pretty(x.name)),unit:esc(unit),rt,at:x.at,
+          crit:x.crit,flag:x.flag||(x.ok?'':num?outside(v,lo,hi):'')};
+        R.push(rec);mineK.push([ck,rec]);
+      }for(const [c,q] of mineK)had[c]??=q}}
   }
-  V=V.filter(v=>R.some(r=>r.vid===v[4])||!docs.find(o=>o.id===v[4]).vals.length);
+  V=V.filter(v=>R.some(r=>r.vid===v[4])||!grp[v[4]].some(o=>o.vals.length));
   for(const r of R)r.prev=hist(r.t).find(x=>x.d<r.d);
 }
 const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
@@ -94,7 +108,7 @@ function list(){
   for(const [d,hosp,pdf,ps,vid] of V){
     const rs=R.filter(r=>r.vid===vid&&pass(r)),none=!R.some(r=>r.vid===vid);if(!rs.length&&!(none&&S.f==='all'&&!S.q))continue;
     const all=!S.q&&S.f==='all',shutD=all&&closed.has(vid),nf=rs.filter(r=>r.flag).length;
-    h+=`<section><div class="day">${tog(vid,shutD,all,`<span><b class="dd">${day(d)}</b><span class="s">${hosp}</span></span>`)}<span>${count(nf)}${pdf?`<button class="pb" data-pdf="${vid}" aria-label="View PDF, ${day(d)}">PDF</button>`:''}</span></div>`;
+    h+=`<section><div class="day">${tog(vid,shutD,all,`<span><b class="dd">${day(d)}</b><span class="s">${hosp}</span></span>`)}<span>${count(nf)}${pdf?`<button class="pb" data-pdf="${vid}" aria-label="View PDF, ${day(d)}">${pdf>1?pdf+' PDFs':'PDF'}</button>`:''}</span></div>`;
     if(none)h+=`<p class="s">PDF saved without separate values. <a href="#r-${vid}"><u>Open report</u></a></p>`;
     if(!shutD)for(const [p] of ps){const g=rs.filter(r=>r.panel===p);if(!g.length)continue;const k=vid+'|'+raw(p),off=all&&!shown.has(k);h+=panelCard(vid,p,g,{off,tog:t=>tog(k,off,all,t)})}
     h+='</section>';
@@ -114,7 +128,7 @@ function results(){
 function shut(){const x=$('hx');if(x){x.parentNode.querySelector('.o').setAttribute('aria-expanded','false');x.remove()}}
 function open(k){
   const el=$('x-'+k),r=R.find(q=>q.k===k);shut();if(!el||!r)return;
-  const h=hist(r.t),here=cur.startsWith('r-'+r.vid);opened[cur]=k;
+  const h=hist(r.t),cm=cur.match(/^r-(u\w+)/),here=!!cm&&gid[cm[1]]===r.vid;opened[cur]=k;
   if(S.k!==k)S={...S,k,t:r.t,a:(r.prev||r).k,b:(r.prev?r:h[0]).k};
   const op=s=>h.map(q=>`<option value="${q.k}" ${q.k===s?'selected':''}>${day(q.d)}</option>`).join('');
   const x=document.createElement('div');x.className='x';x.id='hx';
@@ -123,7 +137,7 @@ function open(k){
    (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green shows the normal range</p>`:'')+
    `<div class="hs">`+h.map(q=>`<a class="hl${q===r?' me':''}" href="#r-${q.k}"><span>${day(q.d)}<small>${q.hosp}</small></span><span>${flagTxt(q)}${esc(fx(q))} <small>${q.unit}</small></span></a>`).join('')+`</div>`+
    `<details class="cmp"><summary>Compare two dates</summary><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></details>`)+
-   `<div class="ln">${here?'':`<a href="#r-${k}">Full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button data-pdf="${r.vid}" data-pt="${r.t}">${r.at?'Show in PDF':'View PDF'}</button>`:''}<button data-rv="${k}">Remove</button></div><div id="rv"></div>`;
+   `<div class="ln">${here?'':`<a href="#r-${k}">Full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button data-pdf="${r.vid}" data-pk="${r.k}">${r.at?'Show in PDF':'View PDF'}</button>`:''}<button data-rv="${k}">Remove</button></div><div id="rv"></div>`;
   el.append(x);el.querySelector('.o').setAttribute('aria-expanded','true');compare();chart();
 }
 function compare(){
@@ -152,14 +166,16 @@ function chart(){
    h.map(r=>`<a href="#r-${r.k}" aria-label="${day(r.d)}: ${fx(r)} ${r.unit} ${r.flag}"><circle cx="${X(r)}" cy="${Y(r.v)}" r="20" fill="transparent"/><circle cx="${X(r)}" cy="${Y(r.v)}" r="${r.k===S.k?7:5}" fill="${r.flag?'var(--edge)':'var(--link)'}" stroke="var(--card)" stroke-width="2"/><text x="${X(r)}" y="${Y(r.v)-13}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${lab(r)?fx(r):''}</text></a>`).join('')+
    `<text x="4" y="${H-8}" font-size="13" fill="var(--soft)">${day(h[0].d)}</text><text x="${W-4}" y="${H-8}" text-anchor="end" font-size="13" fill="var(--soft)">${day(l.d)}</text>`;
 }
-function report(vid,t){
+function report(own,t){
+  const vid=gid[own]||own;
   const v=V.find(x=>x[4]===vid),d=v[0],rs=R.filter(r=>r.vid===vid);
-  const more=mine&&docs.find(o=>o.id===vid).more||[];
+  const fs=pdfs(vid),up=grp[vid].filter(o=>!o.src),src=grp[vid].some(o=>o.src);
   head(day(d),v[1]+(set==='test'?'. Test patient, not you':''),['#reports','Results']);
-  $('main').innerHTML=`<div class="pdf">${v[2]?`<span>${mine?'Original PDF':'Original PDF from the hospital'}</span><button class="btn p" data-pdf="${vid}">View PDF</button>`:'<span>No original PDF provided</span><button class="btn" data-up>Add PDF</button>'}</div>`+
-   more.map((f,i)=>`<div class="pdf"><span>${esc(f.name)}</span><button class="btn" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join('')+
-   v[3].filter(([p])=>rs.some(r=>r.panel===p)).map(([p])=>panelCard(vid,p,rs.filter(r=>r.panel===p),{hit:t&&vid+'-'+t})).join('')+(mine&&docs.find(o=>o.id===vid&&!o.src&&o.data)?`<button class="btn" data-re="${vid}" style="margin:20px 8px 0 0">Read PDF again</button>`:'')+`<button class="btn" data-hv="${vid}"${docs.find(o=>o.id===vid)?.src?'':' hidden'} style="margin-top:20px">Remove this report</button>`+(mine?`<button class="btn" data-del="${vid}"${docs.find(o=>o.id===vid)?.src?' hidden':''} style="margin-top:20px">Delete this report</button>`:'');
-  if(t)$(`x-${vid}-${t}`)?.scrollIntoView({block:'center'});
+  $('main').innerHTML=(fs.length?fs.map((f,i)=>`<div class="pdf"><span>${fs.length>1?esc(f.name):'Original PDF'}</span><button class="btn p" data-pdf="${vid}" data-fi="${i}">View PDF</button></div>`).join(''):'<div class="pdf"><span>No original PDF provided</span><button class="btn" data-up>Add PDF</button></div>')+
+   v[3].filter(([p])=>rs.some(r=>r.panel===p)).map(([p])=>panelCard(vid,p,rs.filter(r=>r.panel===p),{hit:t&&own+'-'+t})).join('')+
+   up.map(o=>`<div class="hc"><h2 style="overflow-wrap:anywhere">${esc(o.name||'Added results')}</h2><div class="ac">${o.data?`<button class="btn" data-re="${o.id}">Read PDF again</button>`:''}<button class="btn" data-del="${o.id}">Delete this PDF</button></div></div>`).join('')+
+   (src?`<button class="btn" data-hv="${vid}" style="margin-top:16px">Remove this report</button>`:'');
+  if(t)$(`x-${own}-${t}`)?.scrollIntoView({block:'center'});
 }
 function starred(){
   const on=V.flatMap(v=>v[3].filter(([p])=>fav.includes(v[4]+'|'+raw(p))).map(([p])=>({v,p,g:R.filter(r=>r.vid===v[4]&&r.panel===p)}))).filter(x=>x.g.length);
@@ -171,7 +187,7 @@ function route(keep){
   const h=location.hash.slice(1)||'reports',m=h.match(/^r-(\d{4}-\d\d-\d\d|u\w+)(?:-(\w+))?$/);
   const y=keep===true?scrollY:pos[h]||0;cur=h;scrollTo(0,0);
   if(m){const o=all.find(o=>o.id===m[1]),x=o?o.test?'test':'mine':'';if(x&&x!==now())use(x)}
-  if(m&&V.some(v=>v[4]===m[1]))report(m[1],keep===true?'':m[2]);
+  if(m&&V.some(v=>v[4]===gid[m[1]]))report(m[1],keep===true?'':m[2]);
   else if(h==='starred')starred();else if(h==='hospitals')hospitals();else results();
   if(opened[h])open(opened[h]);
   if(!(m&&m[2])||keep===true)scrollTo(0,y);
@@ -191,7 +207,7 @@ document.addEventListener('click',e=>{
   if(d.f){S.f=d.f;results();snap()}
   if('up' in d){$('pf').value='';$('pf').click()}
   if(d.mode){use(d.mode);delete opened[cur];route()}
-  if(d.pdf)view(d.pdf,d.pt,d.fi);
+  if(d.pdf)view(d.pdf,d.pk,d.fi);
   if(d.go){if(keys[d.go])refresh(d.go);else connect(d.go).catch(e=>toast(e.message))}
   if('all' in d){if(b.dataset.sure)wipe();else{b.dataset.sure=1;b.textContent='Tap again to delete everything here'}}
   if(d.off){if(b.dataset.sure)disconnect(d.off);else{b.dataset.sure=1;b.textContent=all.some(o=>o.src===d.off)?'Tap again to remove its results':'Tap again to remove'}}
@@ -203,8 +219,8 @@ document.addEventListener('click',e=>{
     setGone([...was,d.hp?{w:'p',k,n:esc(pretty(p)),s:`Panel, ${day(v[0])}, ${v[1]}`}:{w:'pt',k:p.toLowerCase(),n:esc(pretty(p)),s:'Every panel with this name, now and in future'}]);
     if(!V.some(z=>z[4]===v[4])&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
   if(d.hr||d.ht||d.hv){const was=gone,x=d.hr?R.find(z=>z.k===d.hr):d.ht?hist(d.ht)[0]:null,v=d.hv&&V.find(z=>z[4]===d.hv);
-    setGone([...was,d.hr?{w:'r',k:d.hr,n:x.name,s:`${day(x.d)}, ${x.hosp}`}:d.ht?{w:'t',k:d.ht,n:x.name,s:'Every result, now and in future'}:{w:'v',k:d.hv,n:'Report from '+day(v[0]),s:v[1]}]);
-    if(!V.some(z=>location.hash.startsWith('#r-'+z[4]))&&/^#r-/.test(location.hash))location.hash='reports';toast('Removed',()=>setGone(was))}
+    setGone([...was,d.hr?{w:'r',k:d.hr,n:x.name,s:`${day(x.d)}, ${x.hosp}`}:d.ht?{w:'t',k:d.ht,n:x.name,s:'Every result, now and in future'}:{w:'v',k:d.hv,ks:grp[d.hv].map(o=>o.id),n:'Report from '+day(v[0]),s:v[1]}]);
+    {const q=location.hash.match(/^#r-(u\w+)/);if(q&&!V.some(z=>z[4]===gid[q[1]]))location.hash='reports'}toast('Removed',()=>setGone(was))}
   if('cl' in d){const st=d.cl.includes('|')?shown:closed;st.has(d.cl)?st.delete(d.cl):st.add(d.cl);keepClosed();const y=b.getBoundingClientRect().top;if(cur==='starred')starred();else list();if(document.querySelector('[data-ca]'))document.querySelector('[data-ca]').textContent=shown.size?'Collapse all':'Expand all';const z=[...document.querySelectorAll('[data-cl]')].find(q=>q.dataset.cl===d.cl);if(z){scrollBy(0,z.getBoundingClientRect().top-y);z.focus({preventScroll:true})}}
   if('ca' in d){if(shown.size)shown.clear();else{closed.clear();for(const v of V)for(const [p] of v[3])shown.add(v[4]+'|'+raw(p))}keepClosed();results()}
   if('ed' in d){edit=!edit;results();if(edit)toast('Tap × beside a panel to remove it')}
@@ -226,7 +242,7 @@ document.addEventListener('click',e=>{
   if('rm' in d)b.closest('.val').remove();
   if('av' in d){$('vals').insertAdjacentHTML('beforeend',valRow({}));$('vals').lastElementChild.querySelector('input').focus()}
   if('sv' in d)save();
-  if(d.del){if(b.dataset.sure)remove(d.del);else{b.dataset.sure=1;b.textContent='Tap again to delete the report and its PDF'}}
+  if(d.del){if(b.dataset.sure)remove(d.del);else{b.dataset.sure=1;b.textContent='Tap again to delete it and its results'}}
 });
 document.addEventListener('input',e=>{const i=e.target.id;if(i==='hs'&&dir)look();const vr=e.target.closest('.val');if(vr){const raw=JSON.parse(vr.dataset.raw),g=n=>vr.querySelector(`[data-n=${n}]`).value.trim(),lo=g('lo'),v=g('v'),ln=!isNum(lo);vr.querySelector('summary').innerHTML=sumv({name:g('name'),v,unit:g('unit'),lo:ln?'':lo,hi:g('hi'),norm:ln?lo:'',flag:v===raw.v&&lo===(raw.norm||raw.lo)&&g('hi')===raw.hi?raw.flag:''})+'<em>Edit</em>'}if(i==='q'){S.q=e.target.value;list()}if(i==='ca'||i==='cb'){S[i[1]]=e.target.value;compare()}snap()});
 $('pf').addEventListener('change',e=>{const f=e.target.files[0];if(f)take(f)});
@@ -250,8 +266,11 @@ async function show(name,data,at){
     if(at)box.querySelector('.mk')?.scrollIntoView({block:'center'});
   }catch(e){if(me===run)box.innerHTML=`<div class="pg">${why(e)}</div>`}
 }
-function view(vid,t,fi){
-  if(mine){const o=docs.find(x=>x.id===vid);if(fi)return show(o.more[fi].name,o.more[fi].data);return show(o.name,o.data,t&&R.find(r=>r.vid===vid&&r.t===t)?.at)}
+function view(vid,k,fi){
+  const fs=pdfs(vid),r=k&&R.find(z=>z.k===k),f=fi!=null?fs[fi]:r?fs.find(z=>z.doc===r.doc)||(fs.length===1&&fs[0]):fs.length===1&&fs[0];
+  if(f)return show(f.name,f.data,r&&f.doc===r.doc?r.at:null);
+  $('an').textContent='Choose a PDF';document.querySelector('[data-ax]').textContent='Done';
+  $('form').innerHTML='<div class="w">'+fs.map((z,i)=>`<button class="pk" data-pdf="${vid}" data-fi="${i}"><b>${esc(z.name)}</b></button>`).join('')+'</div>';if(!$('add').open)$('add').showModal();
 }
 // ---- reading values out of a PDF; everything is a suggestion until saved
 const inp=(l,n,v='',x='')=>`<label>${l}<input data-n="${n}" value="${esc(v)}" ${x}></label>`;
@@ -284,7 +303,7 @@ async function save(){
 }
 async function remove(id){
   try{if(db)await tx('readwrite',s=>s.delete(id))}catch(e){return toast('Could not delete it. Try again.')}
-  gone=gone.filter(g=>g.w==='t'||g.w==='pt'||g.k!==id&&!g.k.startsWith(id+'-')&&!g.k.startsWith(id+'|'));try{localStorage.setItem('hidden',JSON.stringify(gone))}catch(e){}all=all.filter(o=>o.id!==id);fav=fav.filter(k=>!k.startsWith(id+'|'));setFav(fav);use(sets()[0]);location.hash='reports';toast('Report and PDF deleted');
+  gone=gone.filter(g=>g.w==='t'||g.w==='pt'||g.k!==id&&!g.k.startsWith(id+'-')&&!g.k.startsWith(id+'|'));try{localStorage.setItem('hidden',JSON.stringify(gone))}catch(e){}all=all.filter(o=>o.id!==id);{const sib=(grp[gid[id]]||[]).find(o=>o.id!==id);fav=sib?fav.map(k=>k.startsWith(id+'|')?sib.id+k.slice(id.length):k):fav.filter(k=>!k.startsWith(id+'|'))}setFav(fav);use(sets()[0]);location.hash='reports';toast('PDF and its results deleted');
 }
 $('dlg').addEventListener('close',()=>{run++;made=null;$('sh').hidden=true;$('pages').innerHTML=''});
 addEventListener('hashchange',route);addEventListener('resize',chart);
@@ -440,7 +459,7 @@ async function disconnect(id){
   try{await forget(id);db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}
   const out=all.filter(o=>o.src===id).map(o=>o.id);all=all.filter(o=>o.src!==id);
   try{localStorage.removeItem('seen-'+id);if(!all.some(o=>o.src&&!!o.test===!!H[id].test))localStorage.removeItem('who-'+(H[id].test?'test':'mine'))}catch(e){}
-  setFav(fav.filter(k=>!out.some(g=>k.startsWith(g+'|'))));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
+  setFav(fav.map(k=>{const g=out.find(g=>k.startsWith(g+'|'));if(!g)return k;const o=(grp[gid[g]]||[]).find(o=>o.src!==id);return o&&o.id+k.slice(g.length)}).filter(Boolean));use(sets()[0]);msg=`${H[id].n} removed from this browser.`;if(H[id].own){delete H[id];mineH=mineH.filter(x=>x.id!==id);saveH()}route();
 }
 async function wipe(){
   try{db??=await idb();await tx('readwrite',s=>s.clear());await tx('readwrite',s=>s.clear(),'keys');keys={}}catch(e){return toast('Could not delete everything. Try again.')}
