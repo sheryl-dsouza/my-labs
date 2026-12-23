@@ -29,7 +29,8 @@ const setName={mine:'your results',test:"Epic's made-up test patient",sample:'sa
 const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const isNum=v=>/^-?\d+(\.\d+)?$/.test(v),nn=v=>isNum(String(v).trim())?+v:null;
 // same test only when name and unit agree
-const tid=x=>x.code?'l'+(x.code+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,''):'n'+(x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,'')+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,'');
+const long=v=>typeof v==='string'&&v.length>60,cutv=v=>{v=String(v);return v.length>24?v.slice(0,22).trim()+'…':v};
+const tid=x=>long(x.v)&&x.rid?'w'+x.rid.toLowerCase().replace(/[^a-z0-9]/g,''):x.code?'l'+(x.code+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,''):'n'+(x.name.toLowerCase().replace(/\b(serum|plasma|total)\b/g,'')+'_'+x.unit.toLowerCase()).replace(/[^a-z0-9_]+/g,'');
 const flagOf=(v,lo,hi)=>lo!=null&&v<lo?'↓ Low':hi!=null&&v>hi?'↑ High':'';
 const outside=(v,lo,hi)=>flagOf(v,lo,hi)&&'Outside range';
 const hist=t=>R.filter(r=>r.t===t);
@@ -64,7 +65,7 @@ const snap=()=>0;
 const star=r=>`<button class="h" data-h="${r.k}" aria-pressed="${fav.includes(r.k)}" aria-label="Star ${r.name}, ${day(r.d)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/></svg></button>`;
 function row(r,{title=r.name,hit=''}={}){
   const bar=r.num&&r.lo!=null&&r.hi>r.lo,pos=bar?Math.max(2,Math.min(98,25+50*(r.v-r.lo)/(r.hi-r.lo))):0;
-  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><div class="n"><b>${title}<em aria-hidden="true">⌄</em></b>${r.flag?`<span class="b">${r.flag}</span>`:''}</div><div class="v">${esc(fx(r))} <small>${r.unit}</small></div>${bar?`<div class="bar"><i style="left:${pos}%"></i></div>`:''}<div class="n s"><span>${range(r)}</span><span>${r.prev?'Last time '+esc(fx(r.prev)):'First result'}</span></div></button>${star(r)}</div>`;
+  return `<div class="r ${r.flag?'f':''} ${r.crit?'crit':''} ${hit}" id="x-${r.k}"><button class="o" data-o="${r.k}" aria-expanded="false"><div class="n"><b>${title}<em aria-hidden="true">⌄</em></b>${r.flag?`<span class="b">${r.flag}</span>`:''}</div><div class="v${long(r.v)?' lt':String(fx(r)).length>18?' md':''}">${esc(fx(r))} <small>${r.unit}</small></div>${bar?`<div class="bar"><i style="left:${pos}%"></i></div>`:''}<div class="n s"><span>${long(r.v)&&!r.lo?'Written result':range(r)}</span><span>${long(r.v)?cur.startsWith('r-')?'':'Tap to read':r.prev?'Last time '+esc(cutv(fx(r.prev))):'First result'}</span></div></button>${star(r)}</div>`;
 }
 const head=(t,p,back)=>$('head').innerHTML=(back?`<a href="${back[0]}">‹ ${back[1]}</a>`:'')+`<h1>${t}</h1><p>${p}</p>`;
 const count=n=>n?`<span class="b">${n} flagged</span>`:'';
@@ -94,7 +95,7 @@ function open(k){
   if(S.k!==k)S={...S,k,t:r.t,a:(r.prev||r).k,b:(r.prev?r:h[0]).k};
   const op=s=>h.map(q=>`<option value="${q.k}" ${q.k===s?'selected':''}>${day(q.d)}</option>`).join('');
   const x=document.createElement('div');x.className='x';x.id='hx';
-  x.innerHTML=`<div class="ac">${here?'':`<a class="btn p" href="#r-${k}">Open full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button class="btn" data-pdf="${r.vid}" data-pt="${r.t}">${r.at||!mine?'Show in PDF':'View PDF'}</button>`:''}</div>`+(h.length<2?'<p class="s" style="padding-top:12px">No earlier results for this test yet.</p>':
+  x.innerHTML=`<div class="ac">${here?'':`<a class="btn p" href="#r-${k}">Open full report</a>`}${V.find(v=>v[4]===r.vid)[2]?`<button class="btn" data-pdf="${r.vid}" data-pt="${r.t}">${r.at||!mine?'Show in PDF':'View PDF'}</button>`:''}</div>`+(long(r.v)?(here?'':`<p class="wt">${esc(r.v)}</p>`):h.length<2?'<p class="s" style="padding-top:12px">No earlier results for this test yet.</p>':
    (r.num?`<svg class="c" id="ch" role="group" aria-label="${r.name} over time"></svg><p class="s">Green band: normal range at the latest lab.</p>`:'')+
    `<div class="g" style="padding-top:16px">History</div>`+h.map(q=>`<a class="hl" href="#r-${q.k}"><span>${day(q.d)}${q===r?' (this one)':''}<small>${q.hosp}</small></span><span>${q.flag?`<span class="b">${q.flag}</span>`:''}${esc(fx(q))} ${q.unit}</span></a>`).join('')+
    `<section class="cmp"><h2>Compare two dates</h2><div class="two"><div><label for="ca">Older</label><select id="ca">${op(S.a)}</select><strong id="va"></strong></div><div><label for="cb">Newer</label><select id="cb">${op(S.b)}</select><strong id="vb"></strong></div></div><p class="diff" id="df" aria-live="polite"></p></section>`);
@@ -104,6 +105,7 @@ function compare(){
   if(!$('ca'))return;
   let a=R.find(r=>r.k===S.a),b=R.find(r=>r.k===S.b);
   $('va').textContent=fx(a)+(a.flag?' '+a.flag[0].replace('A','!'):'');$('vb').textContent=fx(b)+(b.flag?' '+b.flag[0].replace('A','!'):'');
+  for(const [i,r] of [['va',a],['vb',b]])$(i).style.fontSize=String(fx(r)).length>10?'17px':'';
   const m=Math.round(Math.abs(new Date(b.d)-new Date(a.d))/2629800000),y=Math.floor(m/12),mo=m%12;
   const gap=[y&&`${y} year${y>1?'s':''}`,mo&&`${mo} month${mo>1?'s':''}`].filter(Boolean).join(', ')||'less than a month';
   if(a===b)$('df').textContent='Pick two different dates to compare.';
@@ -137,7 +139,7 @@ function starred(){
   head('Starred','Results you starred, next to the latest value. '+(mine?'':'Sample data.'));
   const ts=Object.keys(T).filter(t=>hist(t).some(r=>fav.includes(r.k)));
   $('main').innerHTML=ts.map(t=>{const h=hist(t),n=h[0];
-    return `<section><div class="day"><div><h2>${n.name}</h2><span class="s">Latest ${fx(n)} ${n.unit}, ${day(n.d)}</span></div>${n.flag?`<span class="b">${n.flag}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)+' · '+r.hosp})).join('')}</section>`}).join('')||'<div class="empty"><p>No starred results yet.</p><p class="s">Tap the star beside any result to keep it here.</p></div>';
+    return `<section><div class="day"><div><h2>${n.name}</h2><span class="s">Latest ${esc(cutv(fx(n)))} ${n.unit}, ${day(n.d)}</span></div>${n.flag?`<span class="b">${n.flag}</span>`:''}</div>${h.filter(r=>fav.includes(r.k)).map(r=>row(r,{title:day(r.d)+' · '+r.hosp})).join('')}</section>`}).join('')||'<div class="empty"><p>No starred results yet.</p><p class="s">Tap the star beside any result to keep it here.</p></div>';
 }
 const pos={};let cur='';
 function route(keep){
@@ -329,11 +331,16 @@ const ymd=s=>{if(!s)return'';if(s.length<=10)return s.length===10?s:'';const d=n
 const ref=r=>(r?.reference||'').split('/').slice(-2).join('/');
 const txt=c=>c?.text||c?.coding?.find(x=>x.display)?.display||'';
 const when=o=>o.effectiveDateTime||o.effectivePeriod?.start||o.issued;
+// labs only: leave out scans and heart studies that arrive alongside them
+const cats=x=>(x.category||[]).flatMap(c=>[c.text,...(c.coding||[]).flatMap(k=>[k.code,k.display])]).filter(Boolean).join(' | ');
+const isLab=t=>/\blab(oratory)?\b|patholog|microbio/i.test(t),isScan=t=>/imaging|radiolog|cardio|echo|\b(RAD|CUS|CT|MR|NMR|RUS|VUS|XRC|EC|CG)\b/i.test(t);
 function convert(id,h,obs,reps,note){
-  const panel={},by={};let skipped=0;
+  const panel={},by={},scan=new Set;let skipped=0,left=0;
+  for(const r of reps){const c=cats(r),nm=txt(r.code);if(isScan(c)&&!isLab(c)||/\b(echo\w*|x-?ray|xr|ct|mri|ultrasound|mammogra\w*|ecg|ekg)\b/i.test(nm)&&!/antibod|toxi|titer/i.test(nm))for(const x of r.result||[])scan.add(ref(x))}
   for(const r of reps)for(const x of r.result||[])panel[ref(x)]??=txt(r.code);
   for(const o of [...obs].sort((a,b)=>String(when(a)).localeCompare(String(when(b))))){
     if(/^(entered-in-error|cancelled)$/.test(o.status))continue;
+    const oc=cats(o);if(scan.has('Observation/'+o.id)||isScan(oc)&&!isLab(oc)||oc&&!isLab(oc)&&!scan.size&&/vital|social|survey/i.test(oc)){left++;continue}
     const parts=o.component?.length&&!('valueQuantity' in o)&&!o.valueString?o.component.map(c=>({...c,p:txt(o.code)})):[o];
     for(const c of parts){
       const d=ymd(when(o)),q=c.valueQuantity,name=txt(c.code)||'Unnamed test';if(!d){skipped++;continue}
@@ -348,7 +355,7 @@ function convert(id,h,obs,reps,note){
       e.t.add(tid(x));e.o.vals.push(x);
     }
   }
-  if(skipped)note.push(`${skipped} results with no date`);
+  note.left=left;if(skipped)note.push(`${skipped} results with no date`);
   return Object.values(by).flat().map(e=>e.o);
 }
 async function attach(id,h,out,reps,files,get,note){
@@ -375,7 +382,7 @@ async function keep(id,list,note){
   all=[...all.filter(o=>o.src!==id),...list];use(H[id].test?'test':list.length||all.some(o=>!o.test)?'mine':'sample');
   try{localStorage.setItem('seen-'+id,new Date().toISOString())}catch(e){}
   const n=list.reduce((a,o)=>a+o.vals.length,0);
-  msg=(n||list.length?`${H[id].n}: ${n} results from ${list.length} report${list.length===1?'':'s'}.`:`${H[id].n} sent no lab results.`)+(note.length?` Could not get: ${note.join(', ')}.`:'')+(ok?'':' This browser will not keep them after you close the page.');busy='';route();
+  msg=(n||list.length?`${H[id].n}: ${n} results from ${list.length} report${list.length===1?'':'s'}.`:`${H[id].n} sent no lab results.`)+(note.length?` Could not get: ${note.join(', ')}.`:'')+(note.left?` Left out ${note.left} scan or heart study result${note.left>1?'s':''}, since this site is for labs.`:'')+(ok?'':' This browser will not keep them after you close the page.');busy='';route();
 }
 async function disconnect(id){
   try{db??=await idb();await tx('readwrite',s=>{let q=s.count();for(const o of all)if(o.src===id)q=s.delete(o.id);return q})}catch(e){return toast('Could not remove them. Try again.')}

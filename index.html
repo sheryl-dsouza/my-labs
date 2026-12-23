@@ -28,7 +28,9 @@ main{flex:1 0 auto;padding-bottom:28px}
 .r{display:grid;grid-template-columns:minmax(0,1fr) 48px;border-top:1px solid var(--line);border-left:5px solid transparent}
 .o{display:block;width:100%;border:0;background:none;text-align:left;padding:11px 0 12px 11px;color:inherit}
 .x{grid-column:1/-1;background:var(--bg);color:var(--ink);border-top:1px solid var(--line);padding:14px 12px 18px}
-.x .btn{display:inline-flex;align-items:center}.hl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:52px;padding:7px 0;border-bottom:1px solid var(--line)}
+.x .btn{display:inline-flex;align-items:center}.v.md{font-size:18px;line-height:1.3}.v.lt{font-size:16px;font-weight:400;line-height:1.45;white-space:pre-line;padding-top:4px}#tl .v.lt,.s+.v.lt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.v,.wt,.hl,.two strong,.n b{overflow-wrap:anywhere}.wt{white-space:pre-line;margin-top:14px;line-height:1.6}.n>span{flex:none;max-width:60%}.hl>span:last-child{flex-wrap:wrap;justify-content:flex-end;text-align:right}
+.hl{display:grid;grid-template-columns:minmax(120px,1fr) fit-content(55%);gap:2px 10px;align-items:center;min-height:52px;padding:7px 0;border-bottom:1px solid var(--line)}
 .hl>span:last-child{display:flex;gap:8px;align-items:center;font-weight:700}.hl small{display:block;font-size:14px;color:var(--soft)}.r.f .x .s,.r.f .x small{color:var(--soft)}
 .n em{font-style:normal;color:var(--soft);display:inline-block;margin-left:7px}[aria-expanded=true] em{transform:rotate(180deg)}
 .r.f{background:var(--flag);border-left-color:var(--edge)}.r.hit{box-shadow:inset 0 0 0 3px var(--link)}
@@ -76,4 +78,4 @@ dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:100%;max-hei
 <dialog id="dlg" aria-label="PDF viewer"><div class="dt"><span id="dn"></span><button data-z="-1" aria-label="Zoom out">−</button><button data-z="1" aria-label="Zoom in">+</button><button data-x>Close</button></div><div id="pages" tabindex="0"></div></dialog>
 <dialog id="add" aria-label="Add a PDF"><div class="dt"><span id="an">Add a PDF</span><button data-ax>Cancel</button></div><div id="form"></div></dialog>
 <input type="file" id="pf" accept="application/pdf,.pdf" hidden>
-<script src="pdf.min.js"></script><script src="app.js?v=3"></script></body></html>
+<script src="pdf.min.js"></script><script src="app.js?v=4"></script></body></html>
